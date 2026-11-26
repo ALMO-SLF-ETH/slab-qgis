@@ -25,6 +25,12 @@ itself (**Get models…**), so they need no plugin release.
 
 Tokens expire: when one does, the bump fails with a 401 or 403; replace the secret.
 
+GitHub starts the bump workflow (on a slab-sweep release, daily, or by hand) only from its copy on
+the default branch, `main`: until `bump-engine.yml` is on `main`, a slab-sweep release opens no
+pull request. If the bump fails with "GitHub Actions is not permitted to create or approve pull
+requests", the workflow fell back to the default token: `SLAB_QGIS_BOT_TOKEN` is missing from
+*Settings ▸ Secrets and variables ▸ Actions ▸ Repository secrets*.
+
 ## 1. Update the bundled engine
 
 [`engine.toml`](engine.toml) pins the slab-sweep release a plugin zip bundles (version, wheel
