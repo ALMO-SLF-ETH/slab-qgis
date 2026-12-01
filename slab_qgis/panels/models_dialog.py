@@ -188,6 +188,7 @@ class ModelsDialog(QDialog):
         self._fetch, self._download, self._run = fetch, download, runner
         self._models: list[CatalogModel] = service.registry()  # bundled/cached; refreshed below
         self._latest: dict[str, str] = {}
+        self._checked = False  # whether a release check has finished ("…" until then)
         self._status: dict[str, str] = {}
         #: Called with the new manifest path after an install ("" after a removal), so the
         #: panel can refresh its model list and select it.
@@ -263,7 +264,8 @@ class ModelsDialog(QDialog):
             current = versions[0].version if versions else ""
             latest = self._latest.get(model.id, "")
             status = self._status.get(model.id) or self._default_status(current, latest)
-            top = QTreeWidgetItem([model.name, current or "—", latest or "…", status])
+            shown_latest = latest or ("—" if self._checked else "…")
+            top = QTreeWidgetItem([model.name, current or "—", shown_latest, status])
             top.setData(0, _ROLE, (model.id, ""))
             if model.description:
                 top.setToolTip(0, model.description)
@@ -355,6 +357,7 @@ class ModelsDialog(QDialog):
 
         def done(result: Any, error: Exception | None) -> None:
             self.refresh_button.setEnabled(True)
+            self._checked = True
             if error is not None:
                 self._status = {m.id: f"could not check: {error}" for m in self._models}
             else:

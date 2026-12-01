@@ -474,3 +474,14 @@ def test_remove_reports_a_file_that_stays_in_use(
     monkeypatch.setattr(core.shutil, "rmtree", locked)
     with pytest.raises(CatalogError, match="in use"):
         core.remove_version(tmp_path / "models", "toy", "1.0.0")
+
+
+def test_models_dialog_shows_a_release_without_this_platforms_package(github: FakeGitHub) -> None:
+    from slab_qgis.panels.models_dialog import ModelsDialog
+
+    github.publish("example/toy", "0.1.0", {})  # a release with no packages at all
+    dialog = ModelsDialog(fetch=github.fetch, download=github.download, runner=_run_now)
+    (row,) = _rows(dialog)
+    assert row[2] == "—"  # checked, nothing installable (not "…", which means still checking)
+    assert row[3] == "not available: Toy 0.1.0 has no file toy-0.1.0-testos.zip"
+    assert not dialog.install_button.isEnabled()
