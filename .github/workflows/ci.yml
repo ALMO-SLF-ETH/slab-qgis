@@ -86,7 +86,12 @@ jobs:
           else
             git clone --depth 1 --branch "$ENGINE_REF" https://github.com/ALMO-SLF-ETH/slab-sweep.git
             python -m pip wheel --no-deps --wheel-dir wheels ./slab-sweep
-            echo "args=--engine-wheel $(ls "$PWD"/wheels/slab_sweep-*.whl)" >> "$GITHUB_OUTPUT"
+            wheel=$(ls "$PWD"/wheels/slab_sweep-*.whl 2>/dev/null || true)
+            if [ -z "$wheel" ]; then
+              echo "::error::No slab_sweep wheel built from slab-sweep $ENGINE_REF (found: $(ls wheels))"
+              exit 1
+            fi
+            echo "args=--engine-wheel $wheel" >> "$GITHUB_OUTPUT"
           fi
         env:
           ENGINE_REF: ${{ (github.base_ref || github.ref_name) == 'main' && 'main' || 'dev' }}
