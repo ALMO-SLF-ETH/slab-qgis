@@ -3,7 +3,9 @@
 A model declares the host-specific settings it needs via the manifest's ``runtime`` table.
 The plugin stores the user's values in :class:`QgsSettings` (so they survive restarts and
 need no shell environment) and supplies them to each run as environment variables of the
-same name. Values are keyed by model name, so different models keep independent settings.
+same name. Values are kept per model version, so several installed versions of one model keep
+independent settings. A version without a value of its own uses the value stored for the model
+name (how settings were kept before versions had their own, and still a shared fallback).
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from typing import Any
 from qgis.core import QgsSettings
 
 _PREFIX = "slab_qgis/runtime"
+_VERSION_PREFIX = "slab_qgis/runtime_versions"
 #: Registry of model manifests the user has added, and the last one they had open.
 _MODELS_KEY = "slab_qgis/models"
 _LAST_MODEL_KEY = "slab_qgis/last_model"
@@ -32,7 +35,9 @@ DEFAULT_DATE_FORMAT = "YYYY_MM_DD"
 DEFAULT_TIME_FORMAT = "hh_mm_ss"
 
 
-def _key(model_name: str, var: str) -> str:
+def _key(model_name: str, var: str, version: str = "") -> str:
+    if version:
+        return f"{_VERSION_PREFIX}/{model_name}/{version}/{var}"
     return f"{_PREFIX}/{model_name}/{var}"
 
 
@@ -113,20 +118,42 @@ def set_time_format(value: str) -> None:
     QgsSettings().setValue(_TIME_FORMAT_KEY, value.strip() or DEFAULT_TIME_FORMAT)
 
 
-def runtime_value(model_name: str, var: str) -> str:
-    """The stored value for one runtime setting (empty string if unset)."""
-    return str(QgsSettings().value(_key(model_name, var), "") or "")
+def runtime_value(model_name: str, var: str, version: str = "") -> str:
+    """The stored value for one runtime setting (empty string if unset).
+
+    With ``version``, that version's own value if it has one (an empty value counts: it means
+    "use the default"), else the value stored for the model name.
+    """
+    s = QgsSettings()
+    if version and s.contains(_key(model_name, var, version)):
+        return str(s.value(_key(model_name, var, version), "") or "")
+    return str(s.value(_key(model_name, var), "") or "")
 
 
-def set_runtime_value(model_name: str, var: str, value: str) -> None:
-    QgsSettings().setValue(_key(model_name, var), value)
+def set_runtime_value(model_name: str, var: str, value: str, version: str = "") -> None:
+    """Store a runtime setting for ``version`` of the model, or for the model name if empty."""
+    QgsSettings().setValue(_key(model_name, var, version), value)
+
+
+def _version(manifest: Any) -> str:
+    return str(getattr(manifest, "version", "") or "")
+
+
+def manifest_runtime_value(manifest: Any, var: str) -> str:
+    """The value a run of ``manifest`` gets for ``var`` (its version's, else the model name's)."""
+    return runtime_value(manifest.name, var, _version(manifest))
+
+
+def set_manifest_runtime_value(manifest: Any, var: str, value: str) -> None:
+    """Store ``var`` for the manifest's version only (other versions keep theirs)."""
+    set_runtime_value(manifest.name, var, value, _version(manifest))
 
 
 def runtime_env(manifest: Any) -> dict[str, str]:
     """Stored runtime settings for ``manifest`` as an env-var mapping (unset ones omitted)."""
     env: dict[str, str] = {}
     for var in getattr(manifest, "runtime", {}):
-        value = runtime_value(manifest.name, var)
+        value = manifest_runtime_value(manifest, var)
         if value:
             env[var] = value
     return env
@@ -147,5 +174,5 @@ def missing_required(manifest: Any) -> list[str]:
     return [
         var
         for var, spec in getattr(manifest, "runtime", {}).items()
-        if spec.required and not runtime_value(manifest.name, var) and not defaults.get(var)
+        if spec.required and not manifest_runtime_value(manifest, var) and not defaults.get(var)
     ]

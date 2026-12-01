@@ -6,6 +6,21 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Several versions of a model side by side.** *Get models…* shows each model's installed versions
+  as rows under it. **Install version…** installs any version published for this platform
+  (pre-releases on request) next to the others; **Remove** deletes the selected version, or all
+  versions from the model row; **Open folder** shows where a version is installed. *Keep the
+  previous version when updating* keeps the old version when updating to the latest release.
+
+### Changed
+
+- Model settings (e.g. `SLAB_PRO_BIN`) are stored per model version. A version without values of
+  its own uses those saved for the model name before, so existing settings keep working.
+- Installing a model resets its package-provided settings for the installed version only, instead
+  of for every version of the model.
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed

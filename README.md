@@ -15,7 +15,7 @@ plugin with one click.
 ## Features
 
 - **Models in one click**: *Get models…* downloads a model for your platform, ready to run, and
-  tells you when a newer release is out.
+  tells you when a newer release is out. Several versions of a model can be installed side by side.
 - **Parameters from the model's manifest**: grouped, labelled controls with units and bounds;
   controls that only apply in some cases (e.g. a friction law's coefficients) appear when needed.
 - **Inputs from QGIS layers**: DEM and release layers from the map, with live release area and

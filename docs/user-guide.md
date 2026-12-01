@@ -33,7 +33,14 @@ The plugin runs any model that ships a slab-sweep manifest (`model.toml`); this 
   package of the latest release into your QGIS profile (`<profile>/slab_qgis/models/`), checks its
   checksum, adds it to the model list and selects it. A package carries everything the model needs
   (Slab-Pro's binary, its libraries and its adapter), so it runs without any further settings.
-  **Update** replaces the installed version with a newer release; **Remove** deletes it.
+  **Update** replaces the newest installed version with the latest release; tick *Keep the
+  previous version when updating* to keep both.
+- **Several versions side by side**: **Install version…** lists every version published for your
+  platform (pre-releases on request) and installs the chosen one next to those you have. Each
+  installed version is a row under its model, and an entry such as *Slab-Pro 1.0.0* in the model
+  list, so you pick the version to run there; every run records the model version it used.
+  Select a version row and click **Remove 1.0.0** to delete only that version, or select the
+  model row to remove all its versions. **Open folder** shows where a version is installed.
 - **Add…** registers a model from its manifest on disk, e.g. a source checkout's
   `Slab-Pro/interface/model.toml`. Such a model usually needs its paths set in
   [Model settings](#model-settings).
@@ -45,7 +52,9 @@ parameters.
 ## Model settings
 
 **Model settings…** (next to the model selector) holds the host paths a model needs, stored per
-model in QGIS's settings, so a model you used before is ready to run. A model installed with
+model version in QGIS's settings, so a model you used before is ready to run and each installed
+version keeps its own values. A version without values of its own uses those saved for the model
+before versions had their own. A model installed with
 **Get models…** fills them in itself; the fields then show the package's own values as greyed-out
 placeholders, and you only enter something to override them.
 
@@ -220,7 +229,8 @@ main thread.
 - **The plugin** is updated by QGIS's plugin manager (**Plugins ▸ Manage and Install Plugins**),
   which also tells you about new versions. Each plugin release bundles a tested slab-sweep engine.
 - **Models** installed with **Get models…**: once a day the plugin checks for newer releases and
-  shows a notice in QGIS's message bar with an **Open models…** button. Turn the check off with
+  shows a notice in QGIS's message bar with an **Open models…** button. The check compares the
+  newest installed version, so older versions kept on purpose do not trigger it. Turn the check off with
   *Check for model updates once a day* in the **Get models…** dialog.
 - **The intro animation** can be turned off in **Settings ▸ Options ▸ Advanced**: set
   `slab_qgis/intro/show` to `false`.
