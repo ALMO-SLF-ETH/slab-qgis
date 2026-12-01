@@ -6,6 +6,15 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
+### Fixed
+
+- Installing from the plugin repository (`plugins.xml`) failed with "Could not store plugin to
+  the plugin directory": QGIS takes the plugin folder name from the zip's file name up to the first
+  dot, so `slab_qgis-0.1.0.zip` was looked up as `slab_qgis-0`. The zip is now named
+  `slab_qgis.<version>.zip`, and the build refuses a file name QGIS would misread.
+
 ## [0.1.0] - 2026-11-26
 
 The first public release.

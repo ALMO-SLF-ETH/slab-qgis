@@ -142,7 +142,7 @@ bundled copy only when no slab-sweep is importable.
 ```bash
 python scripts/build_plugin.py                         # engine pinned in engine.toml
 python scripts/build_plugin.py --engine-wheel <wheel>  # or a local slab-sweep wheel
-<qgis-python> scripts/smoke_zip.py dist/slab_qgis-<version>.zip
+<qgis-python> scripts/smoke_zip.py dist/slab_qgis.<version>.zip
 ```
 
 The build script checks the zip (one `slab_qgis/` folder with `metadata.txt`, `LICENSE`, the engine

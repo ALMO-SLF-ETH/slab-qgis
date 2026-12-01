@@ -68,7 +68,7 @@ jobs:
         with:
           name: release
           path: dist
-      - run: python3 scripts/smoke_zip.py dist/slab_qgis-*.zip
+      - run: python3 scripts/smoke_zip.py dist/slab_qgis.*.zip
 
   github-release:
     name: GitHub release
