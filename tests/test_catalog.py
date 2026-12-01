@@ -440,3 +440,37 @@ def test_models_dialog_installs_a_chosen_version(github: FakeGitHub) -> None:
     picker.prereleases.setChecked(True)
     assert picker.table.rowCount() == 3
     assert picker.table.item(0, 2).text() == "pre-release"
+
+
+def test_install_retries_a_move_windows_briefly_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # antivirus scanning a just-unpacked .exe makes the folder move fail for a moment
+    archive = tmp_path / "toy.zip"
+    archive.write_bytes(_package_zip("1.0.0"))
+    real_rename = Path.rename
+    failures = iter([True, True])
+
+    def flaky_rename(self: Path, target: Path) -> Path:
+        if next(failures, False):
+            raise PermissionError(5, "Access is denied")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky_rename)
+    manifest = core.install_archive(archive, tmp_path / "models", "toy", "1.0.0")
+    assert manifest.is_file()
+
+
+def test_remove_reports_a_file_that_stays_in_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "models" / "toy" / "1.0.0"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(core, "RETRY_SECONDS", 0.3)
+
+    def locked(path, *args, **kwargs):
+        raise PermissionError(32, "in use")
+
+    monkeypatch.setattr(core.shutil, "rmtree", locked)
+    with pytest.raises(CatalogError, match="in use"):
+        core.remove_version(tmp_path / "models", "toy", "1.0.0")

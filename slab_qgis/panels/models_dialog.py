@@ -441,12 +441,15 @@ class ModelsDialog(QDialog):
             )
         if not self.confirm(question):
             return
-        if version:
-            service.remove(model.id, version)
-            self._status[model.id] = f"removed {version}"
-        else:
-            service.uninstall(model.id)
-            self._status[model.id] = "removed"
+        try:
+            if version:
+                service.remove(model.id, version)
+                self._status[model.id] = f"removed {version}"
+            else:
+                service.uninstall(model.id)
+                self._status[model.id] = "removed"
+        except core.CatalogError as exc:  # a file still in use, e.g. by a running simulation
+            self._status[model.id] = f"could not remove: {exc}"
         if self.installed_callback is not None:
             self.installed_callback("")
         self._fill()

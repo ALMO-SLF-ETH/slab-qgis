@@ -21,6 +21,13 @@ All notable changes to Slab-QGIS are documented here. The format follows
 - Installing a model resets its package-provided settings for the installed version only, instead
   of for every version of the model.
 
+### Fixed
+
+- Installing or removing a model on Windows could fail with "Access is denied" when antivirus
+  software was still scanning the freshly unpacked files; the move and delete now retry for a few
+  seconds. A version whose files stay in use (e.g. by a running simulation) is reported, not
+  half-deleted silently.
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed
