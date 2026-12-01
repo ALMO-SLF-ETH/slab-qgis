@@ -6,6 +6,8 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
 ### Fixed
 
 - Installing from the plugin repository (`plugins.xml`) failed with "Could not store plugin to
