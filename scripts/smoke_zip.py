@@ -3,7 +3,7 @@
 Run it with the Python the plugin will run under (QGIS's), in an environment where slab-sweep is
 *not* installed, so the bundled copy is what gets tested::
 
-    python scripts/smoke_zip.py dist/slab_qgis-<version>.zip
+    python scripts/smoke_zip.py dist/slab_qgis.<version>.zip
 
 It extracts the zip, then in a fresh interpreter without PYTHONPATH or the user site-packages
 imports ``slab_qgis.engine``, checks it picked the bundled engine, and runs a one-step model whose

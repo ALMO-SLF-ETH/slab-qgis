@@ -122,4 +122,4 @@ jobs:
           name: slab_qgis-plugin
           path: dist
       - name: Smoke-test the zip in QGIS's Python, with no engine installed
-        run: python3 scripts/smoke_zip.py dist/slab_qgis-*.zip
+        run: python3 scripts/smoke_zip.py dist/slab_qgis.*.zip

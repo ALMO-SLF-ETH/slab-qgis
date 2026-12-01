@@ -62,7 +62,7 @@ git push origin vX.Y.Z
 ```
 
 The release workflow checks that the tag matches `metadata.txt` and that an engine is pinned,
-builds `slab_qgis-X.Y.Z.zip`, smoke-tests it in QGIS LTR and stable, creates the GitHub release
+builds `slab_qgis.X.Y.Z.zip`, smoke-tests it in QGIS LTR and stable, creates the GitHub release
 with the zip, and publishes `plugins.xml` and `models.json` to
 `https://almo-slf-eth.github.io/slab-qgis/`. If a job fails, fix the cause on `dev`, merge into
 `main` again, delete the tag (`git push origin :vX.Y.Z`) and tag again.

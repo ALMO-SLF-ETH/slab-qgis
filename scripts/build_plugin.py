@@ -140,6 +140,11 @@ def check_zip(path: Path) -> dict[str, str]:
 
 def plugins_xml(meta: dict[str, str], download_url: str, file_name: str) -> str:
     """A QGIS plugin repository index (``plugins.xml``) listing this one plugin version."""
+    if file_name.partition(".")[0] != PACKAGE:
+        raise BuildError(
+            f"{file_name}: QGIS would install it as plugin {file_name.partition('.')[0]!r}, "
+            f"not {PACKAGE!r}; the file name must start with '{PACKAGE}.'"
+        )
 
     def tag(name: str, value: str, cdata: bool = False) -> str:
         body = f"<![CDATA[{value}]]>" if cdata else escape(value)
@@ -188,7 +193,10 @@ def build(engine_wheel: Path | None, out_dir: Path, plugins_xml_base: str | None
         tmpdir = Path(tmp)
         wheel = engine_wheel or fetch_pinned_wheel(read_pin(ROOT / "engine.toml"), tmpdir)
         staged = stage(tmpdir / "build", wheel)
-        out = out_dir / f"{PACKAGE}-{version}.zip"
+        # QGIS takes the plugin folder name from the file name up to its first dot and installs
+        # from that folder in the zip, so the name must be <package>.<version>.zip (as on
+        # plugins.qgis.org); "slab_qgis-0.1.0.zip" made QGIS look for a folder "slab_qgis-0".
+        out = out_dir / f"{PACKAGE}.{version}.zip"
         write_zip(staged, out)
     meta = check_zip(out)
     print(f"built {out} ({meta['name']} {version}, engine {wheel.name})")

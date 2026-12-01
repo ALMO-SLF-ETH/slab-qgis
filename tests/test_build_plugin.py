@@ -49,7 +49,8 @@ def test_zip_bundles_engine_and_licences(build_plugin: ModuleType, tmp_path: Pat
     assert not any("other_pkg" in n for n in names)
     assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
     assert all(n.startswith("slab_qgis/") for n in names)
-    assert out.name.startswith("slab_qgis-") and out.suffix == ".zip"
+    # QGIS derives the plugin folder from the file name up to the first dot
+    assert out.name.partition(".")[0] == "slab_qgis" and out.suffix == ".zip"
 
 
 def test_engine_without_licence_is_rejected(build_plugin: ModuleType, tmp_path: Path) -> None:
@@ -75,7 +76,8 @@ def test_plugins_xml_is_a_valid_index(build_plugin: ModuleType, tmp_path: Path) 
     assert plugin.get("name") == "Slab-QGIS"
     version = plugin.get("version")
     assert plugin.findtext("version") == version
-    assert plugin.findtext("download_url") == f"https://example.org/dl/slab_qgis-{version}.zip"
+    assert plugin.findtext("download_url") == f"https://example.org/dl/slab_qgis.{version}.zip"
+    assert plugin.findtext("file_name").partition(".")[0] == "slab_qgis"
     assert plugin.findtext("qgis_minimum_version") == "3.44"
 
 
