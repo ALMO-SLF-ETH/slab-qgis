@@ -136,7 +136,7 @@ name) holds everything:
   inputs/                     the DEM and release layers the runs use (see "Copy inputs")
   study.json                  (sweeps only) the scheme, seed and every run's params + weight
   <project>_000001/           one folder per run (6-digit, so > 100 000 runs are fine)
-    runspec.json  simConfig.json  slab_pro_log.txt  result.json  provenance.json
+    runspec.json  simConfig.json  slab_pro_log.txt  warnings.json  result.json  provenance.json
     raw/                      the model's rasters / particles
   <project>_000002/  …
 ```
@@ -174,7 +174,7 @@ the panel) and **load results anyway** for whatever the model wrote before it st
 
 **Warnings** are problems that did not stop a run, for example Slab-Pro's numerical floors or a
 time step above the estimated stable one. A model that reports them lists them in the run's
-`result.json`; the status line then shows *finished with N warnings*, the warning ids and each
+`result.json` (Slab-Pro also keeps them in `warnings.json`, beside the log); the status line then shows *finished with N warnings*, the warning ids and each
 warning's first message (and an **open log** link). A sweep's summary counts the runs with
 warnings per id, and the Results page lists them per run. Models (or older model versions) that
 report no warnings simply show none. What each Slab-Pro warning means is listed in Slab-Pro's
