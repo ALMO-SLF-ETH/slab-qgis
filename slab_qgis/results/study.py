@@ -139,6 +139,16 @@ class StudySummary:
     def n_with_warnings(self) -> int:
         return sum(1 for r in self.runs if r.warnings())
 
+    def failure_groups(self) -> dict[str, list[RunRecord]]:
+        """The failed runs grouped by error, with each run's own "Full log: <path>" left out so the
+        same failure in many runs reads as one group."""
+        groups: dict[str, list[RunRecord]] = {}
+        for r in self.runs:
+            if not r.ok:
+                msg = (r.error or "unknown error").split("Full log:", 1)[0].strip()
+                groups.setdefault(msg, []).append(r)
+        return groups
+
     def successful_runs(self) -> list[RunRecord]:
         return [r for r in self.runs if r.ok]
 

@@ -210,8 +210,9 @@ The **Results** page reads a project's `runs.json` / `study.json` and shows:
 
 - a **header** — scheme, seed, success/failure counts, the swept parameters and their
   distributions, total compute time, a ⚠ warning if any code component was git-dirty at run time
-  (results then are not reproducible), the runs with warnings per warning id, and a failure
-  summary;
+  (results then are not reproducible), the runs with warnings (one line per warning id) and the
+  failures (one line per distinct error, with each run id linking to its log); long summaries
+  scroll;
 - a **per-run table** — weight, the swept-parameter values, duration, the number of warnings
   (hover for the ids and messages), error, and (after computing
   hazard maps) each run's derived max depth, max velocity and impacted area.
