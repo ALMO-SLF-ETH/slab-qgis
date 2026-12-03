@@ -132,14 +132,19 @@ Inside the chosen output folder a **project folder** (named by the project
 name) holds everything:
 
 ```
-<output folder>/<project>/
+<output folder>/<project>/     the project folder
   inputs/                     the DEM and release layers the runs use (see "Copy inputs")
-  study.json                  (sweeps only) the scheme, seed and every run's params + weight
-  <project>_000001/           one folder per run (6-digit, so > 100 000 runs are fine)
-    runspec.json  simConfig.json  slab_pro_log.txt  warnings.json  result.json  provenance.json
-    raw/                      the model's rasters / particles
+  runs.json                   every run, its status and folder (read by the Results page)
+  study.json                  the scheme, seed and every run's params + weight
+  <project>_000001/           the run folder, one per run (6-digit, so > 100 000 runs are fine)
+    runspec.json  simConfig.json  slab_pro_log.txt  result.json  provenance.json
+    max_values.tif  rasters/  particles/  warnings.json      the model's outputs
   <project>_000002/  …
 ```
+
+The run folder has the same layout as a Slab-Pro run started without the GUI (Slab-Pro's
+`<project_dir>/<sim_name>/`), plus the GUI's records of the run. Runs made with earlier versions
+keep their model outputs in a `raw/` sub-folder; they load the same way.
 
 - **Copy inputs** — when *Copy input layers into the project* is ticked (default), each input is
   copied into `inputs/` (with its sidecar files) so the project is self-contained; an input that

@@ -754,19 +754,24 @@ def _write_raster(path: str, bands: list[float]) -> None:
 def test_discover_outputs_recovers_a_failed_run_from_disk(tmp_path: Path) -> None:
     from slab_qgis.results import load_run
 
-    # A failed run leaves artefacts under <run>/raw/ even though result.json lists no outputs.
-    raw = tmp_path / "raw"
-    raw.mkdir()
-    (raw / "rasters_frame_00.tif").write_bytes(b"f0")
-    (raw / "rasters_frame_01.tif").write_bytes(b"f1")
-    (raw / "max_values.tif").write_bytes(b"mv")
-    (raw / "particles_frame_00.ply").write_bytes(b"p0")
+    # A failed run leaves artefacts in its run folder even though result.json lists no outputs:
+    # directly in it (current layout) or under raw/ (runs made before the layout was unified).
+    for run, data in (
+        (tmp_path / "flat", tmp_path / "flat"),
+        (tmp_path / "old", tmp_path / "old" / "raw"),
+    ):
+        (data / "rasters").mkdir(parents=True)
+        (data / "particles").mkdir()
+        (data / "rasters" / "rasters_frame_00.tif").write_bytes(b"f0")
+        (data / "rasters" / "rasters_frame_01.tif").write_bytes(b"f1")
+        (data / "max_values.tif").write_bytes(b"mv")
+        (data / "particles" / "particles_frame_00.ply").write_bytes(b"p0")
 
-    found = load_run.discover_outputs(str(tmp_path))
-    assert found["max_values"] == str(raw / "max_values.tif")
-    assert found["final_grid"] == str(raw / "rasters_frame_01.tif")  # last frame
-    assert found["grid_series"] == str(raw)  # the folder of frames
-    assert found["particles"] == str(raw)
+        found = load_run.discover_outputs(str(run))
+        assert found["max_values"] == str(data / "max_values.tif")
+        assert found["final_grid"] == str(data / "rasters" / "rasters_frame_01.tif")  # last frame
+        assert found["grid_series"] == str(data / "rasters")  # the folder of frames
+        assert found["particles"] == str(data / "particles")
 
     # A folder with nothing recognisable yields no outputs.
     assert load_run.discover_outputs(str(tmp_path / "does-not-exist")) == {}

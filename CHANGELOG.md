@@ -14,6 +14,13 @@ All notable changes to Slab-QGIS are documented here. The format follows
   warnings per id; the Results page has a Warnings column (ids and messages as tooltip) and a
   per-id count in its header. Without such a list nothing changes.
 
+### Changed
+
+- With Slab-Pro from the run-diagnostics change on, a run folder holds the model's outputs
+  (`max_values.tif`, `rasters/`, `particles/`, `warnings.json`) directly instead of in `raw/`, the
+  same layout as a standalone Slab-Pro run. Older runs with `raw/` still load (results and "load
+  results anyway").
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed
