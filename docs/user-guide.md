@@ -167,6 +167,19 @@ A **sweep** is not auto-loaded onto the map (it can be hundreds of runs): the st
 reports how many succeeded and where the outputs are, and inspection/aggregation is left to the
 Results page.
 
+### Errors and warnings
+
+A **failed** run shows its error on the status line, with an **open log** link (the log opens in
+the panel) and **load results anyway** for whatever the model wrote before it stopped.
+
+**Warnings** are problems that did not stop a run, for example Slab-Pro's numerical floors or a
+time step above the estimated stable one. A model that reports them lists them in the run's
+`result.json`; the status line then shows *finished with N warnings*, the warning ids and each
+warning's first message (and an **open log** link). A sweep's summary counts the runs with
+warnings per id, and the Results page lists them per run. Models (or older model versions) that
+report no warnings simply show none. What each Slab-Pro warning means is listed in Slab-Pro's
+`docs/outputs.md` (section *Warnings*).
+
 
 ## Studies: the sweep method
 
@@ -197,8 +210,10 @@ The **Results** page reads a project's `runs.json` / `study.json` and shows:
 
 - a **header** — scheme, seed, success/failure counts, the swept parameters and their
   distributions, total compute time, a ⚠ warning if any code component was git-dirty at run time
-  (results then are not reproducible), and a failure summary;
-- a **per-run table** — weight, the swept-parameter values, duration, error, and (after computing
+  (results then are not reproducible), the runs with warnings per warning id, and a failure
+  summary;
+- a **per-run table** — weight, the swept-parameter values, duration, the number of warnings
+  (hover for the ids and messages), error, and (after computing
   hazard maps) each run's derived max depth, max velocity and impacted area.
 
 A sweep's temporal outputs are never bulk-loaded. Instead **Compute hazard maps** reduces every

@@ -15,6 +15,7 @@ The heavy raster work runs off the main thread in :class:`_AggregateTask`.
 from __future__ import annotations
 
 import contextlib
+import html
 import os
 from pathlib import Path
 from typing import Any
@@ -56,7 +57,8 @@ from slab_qgis.results.aggregate import (
     aggregate_max_values,
 )
 from slab_qgis.results.load_run import load_run_outputs
-from slab_qgis.results.study import StudySummary, load_study
+from slab_qgis.results.run_warnings import describe_tally
+from slab_qgis.results.study import RunRecord, StudySummary, load_study
 from slab_qgis.state import StudyState
 
 #: Friendly display name for each aggregate layer key (see results.aggregate.LAYER_FILENAMES).
@@ -74,6 +76,7 @@ _METRIC_HEAD = (
     "Max velocity (m/s)",
     "Impacted area (m²)",
     "Duration (s)",
+    "Warnings",
     "Error",
 )
 
@@ -227,6 +230,11 @@ class ResultsPage(QWidget):
             lines.append(
                 f"⚠ Not reproducible — git-dirty at run time: {', '.join(sorted(set(dirty)))}"
             )
+        warned = s.warning_tally()
+        if warned:
+            lines.append(
+                f"⚠ Warnings in {s.n_with_warnings} run(s): {html.escape(describe_tally(warned))}"
+            )
         fails = s.failures()
         if fails:
             lines.append("Failures: " + "; ".join(f"{n}x {msg}" for msg, n in fails.items()))
@@ -256,6 +264,7 @@ class ResultsPage(QWidget):
                 _num_cell("", None),  # Max velocity
                 _num_cell("", None),  # Impacted area
                 _num_cell(dur, run.duration_s),
+                _warnings_cell(run),
                 _text_cell(run.error or ""),
             ]
             for col, item in enumerate(cells):
@@ -540,6 +549,15 @@ def _num_cell(text: str, value: float | int | None) -> _SortableItem:
     item = _SortableItem(text)
     if isinstance(value, (int, float)):
         item.setData(_SORT_ROLE, float(value))
+    return item
+
+
+def _warnings_cell(run: RunRecord) -> _SortableItem:
+    """The number of warning ids a run reported; the ids and first messages as tooltip."""
+    found = run.warnings()
+    item = _num_cell(str(len(found)) if found else "", len(found))
+    if found:
+        item.setToolTip("\n".join(f"{w.id}: {w.message}" for w in found))
     return item
 
 

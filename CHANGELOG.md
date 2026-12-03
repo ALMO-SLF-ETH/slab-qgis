@@ -6,6 +6,14 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Run warnings: when a model lists warnings in `result.json` (Slab-Pro from the run-diagnostics
+  change on), the Run page shows "finished with N warnings" with the ids, each warning's first
+  message and an *open log* link, for failed runs too; a sweep's summary counts the runs with
+  warnings per id; the Results page has a Warnings column (ids and messages as tooltip) and a
+  per-id count in its header. Without such a list nothing changes.
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed

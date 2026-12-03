@@ -867,3 +867,56 @@ def test_layer_in_the_system_temp_folder_counts_as_a_local_file(qgis_app: QgsApp
     layer = QgsRasterLayer(src, "dem")
     assert layer.isValid()
     assert _layer_local_path(layer) == src
+
+
+def test_single_run_shows_its_warnings(
+    qgis_app: QgsApplication, toy_manifest, tmp_path: Path
+) -> None:
+    from slab_sweep.contracts import RunResult
+
+    run_dir = tmp_path / "proj" / "proj_000001"
+    run_dir.mkdir(parents=True)
+    (run_dir / "slab_pro_log.txt").write_text("Warning [floor-strain]: ...", encoding="utf-8")
+    warnings = [
+        {"id": "dt-above-stable", "count": 1, "message": "dt_max is too large."},
+        {"id": "floor-strain", "count": 3, "message": "raised to 1e-6"},
+    ]
+    (run_dir / "result.json").write_text(
+        json.dumps({"status": "failed", "warnings": warnings}), encoding="utf-8"
+    )
+    state = StudyState()
+    state.set_manifest(toy_manifest)
+    page = RunPage(state)
+    page._project_root_path = str(tmp_path / "proj")
+    page._is_sweep = False
+
+    page._on_pipeline_finished([RunResult.failure("proj_000001", "Slab-Pro left the domain.")])
+    text = page._status.toPlainText()
+    assert "proj_000001 finished with 2 warnings: dt-above-stable, floor-strain" in text
+    assert "dt-above-stable: dt_max is too large." in text
+    assert "floor-strain (3 times): raised to 1e-6" in text
+    assert "slab_pro_log.txt" not in page._status_html  # a failed run links its log on the error
+
+    ok = RunResult.success("proj_000001", {})  # a successful run links the log on its warnings line
+    lines = page._warning_lines(ok, with_log=True)
+    assert "open log" in lines[0][1]
+    assert "slab_pro_log.txt" in lines[0][1]
+
+
+def test_sweep_summary_counts_runs_with_warnings(qgis_app: QgsApplication, tmp_path: Path) -> None:
+    from slab_sweep.contracts import RunResult
+
+    results = []
+    for i, ids in enumerate((["floor-strain"], ["floor-strain", "dt-above-stable"], []), start=1):
+        run_dir = tmp_path / f"p_{i:06d}"
+        run_dir.mkdir()
+        items = [{"id": wid, "count": 1, "message": "m"} for wid in ids]
+        (run_dir / "result.json").write_text(json.dumps({"warnings": items}), encoding="utf-8")
+        results.append(RunResult.success(run_dir.name, {}))
+    page = RunPage(StudyState())
+    page._project_root_path = str(tmp_path)
+    page._is_sweep = True
+    page._on_pipeline_finished([results])
+    text = page._status.toPlainText()
+    assert "all 3 simulation(s) succeeded" in text
+    assert "2 run(s) with warnings: floor-strain (2), dt-above-stable (1)" in text
