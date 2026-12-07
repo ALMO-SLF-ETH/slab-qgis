@@ -233,3 +233,60 @@ def test_results_page_aggregation_task_runs(qgis_app: QgsApplication, tmp_path: 
     result = aggregate_max_values(inputs, tmp_path / "aggregates", AggregateConfig(threshold=0.1))
     assert "impact_probability" in result.layers
     assert result.per_run["p_000002"].max_height == 5.0
+
+
+def test_results_page_shows_warnings(qgis_app: QgsApplication, tmp_path: Path) -> None:
+    _make_project(tmp_path)
+    result = tmp_path / "p_000002" / "result.json"
+    data = json.loads(result.read_text(encoding="utf-8"))
+    data["warnings"] = [{"id": "floor-strain", "count": 2, "message": "raised to 1e-6"}]
+    result.write_text(json.dumps(data), encoding="utf-8")
+    page = ResultsPage(StudyState())
+    page._folder.setFilePath(str(tmp_path))
+    page._on_load()
+
+    header = page._header.text()
+    assert "Warnings in 1 run(s):<br>" in header
+    assert "floor-strain — 1 run(s)" in header  # one line per warning id
+    headers = [page._table.horizontalHeaderItem(c).text() for c in range(page._table.columnCount())]
+    col = headers.index("Warnings")
+    assert headers[col + 1] == "Error"
+    cells = {page._table.item(r, 0).text(): page._table.item(r, col) for r in range(2)}
+    assert cells["p_000001"].text() == ""
+    assert cells["p_000002"].text() == "1"
+    assert "floor-strain: raised to 1e-6" in cells["p_000002"].toolTip()
+
+
+def test_results_header_groups_failures_one_line_each(
+    qgis_app: QgsApplication, tmp_path: Path
+) -> None:
+    _make_project(tmp_path)
+    index = json.loads((tmp_path / "runs.json").read_text(encoding="utf-8"))
+    for run in index["runs"]:
+        log = tmp_path / run["run_id"] / "slab_pro_log.txt"
+        log.write_text("log", encoding="utf-8")
+        run["status"] = "failed"
+        run["error"] = f"Slab-Pro left the valid domain. Full log: {log}"
+    index["runs"].append(
+        {
+            "run_id": "p_000003",
+            "status": "failed",
+            "dir": str(tmp_path / "p_000003"),
+            "params": {"scale": 2.0},
+            "error": "Slab-Pro crashed",
+        }
+    )
+    (tmp_path / "runs.json").write_text(json.dumps(index), encoding="utf-8")
+    page = ResultsPage(StudyState())
+    page._folder.setFilePath(str(tmp_path))
+    page._on_load()
+
+    lines = page._header.text().split("<br>")
+    assert "✗ Failures in 3 run(s):" in lines
+    domain = [ln for ln in lines if "left the valid domain" in ln]
+    assert len(domain) == 1  # the same error in two runs is one line
+    assert "— 2 run(s):" in domain[0]
+    assert "Full log" not in domain[0]
+    assert domain[0].count("slab_pro_log.txt") == 2  # each run id links to its log
+    assert any("Slab-Pro crashed — 1 run(s): p_000003" in ln for ln in lines)
+    assert page._header_scroll.widget() is page._header  # long summaries scroll

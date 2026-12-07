@@ -55,7 +55,7 @@ from slab_qgis.dem.resample import default_resampled_path, raster_resolution
 from slab_qgis.dem.style import apply_hillshade
 from slab_qgis.panels.run_pipeline import ResampleTask, RunController
 from slab_qgis.panels.run_task import RunTask, SweepTask
-from slab_qgis.results import load_run
+from slab_qgis.results import load_run, run_warnings
 from slab_qgis.state import StudyState
 
 
@@ -924,6 +924,7 @@ class RunPage(QWidget):
                 # model may have written (some of) its rasters before failing.
                 self._loadable_failed = result
                 lines.append(("error", self._failure_html(result, allow_load=True)))
+            lines.extend(self._warning_lines(result, with_log=bool(result.ok)))
         if any_ok:
             self._progress.setValue(100)
             if self._loaded_frame_series:
@@ -965,9 +966,54 @@ class RunPage(QWidget):
                     "Use the Results page to inspect and aggregate them.",
                 )
             )
+        warned = {r.run_id: self._run_warnings(r) for r in run_results}
+        counts = run_warnings.tally(warned.values())
+        if counts:
+            n = sum(1 for w in warned.values() if w)
+            lines.append(
+                (
+                    "warn",
+                    f"{n} run(s) with warnings: {escape(run_warnings.describe_tally(counts))}. "
+                    "The Results page lists them per run.",
+                )
+            )
         for r in failed:
             lines.append(("error", self._failure_html(r)))
         self._render_status(lines)
+
+    def _run_warnings(self, result: Any) -> list[run_warnings.RunWarning]:
+        """The warnings a finished run reported in its ``result.json`` (``[]`` if none)."""
+        if not self._project_root_path:
+            return []
+        return run_warnings.read_warnings(os.path.join(self._project_root_path, result.run_id))
+
+    def _warning_lines(self, result: Any, *, with_log: bool) -> list[tuple[str, str]]:
+        """Status lines for a single run's warnings: a summary, then each warning's first message.
+
+        ``with_log`` adds an 'open log' link (a failed run already has one on its error line)."""
+        found = self._run_warnings(result)
+        if not found:
+            return []
+        html = (
+            f"<b>{escape(result.run_id)}</b> finished with {escape(run_warnings.describe(found))}"
+        )
+        log = (
+            run_warnings.find_log(os.path.join(self._project_root_path, result.run_id))
+            if with_log and self._project_root_path
+            else None
+        )
+        if log:
+            html += f' · <a href="{QUrl.fromLocalFile(log).toString()}">open log</a>'
+        lines = [("warn", html)]
+        for w in found:
+            times = f" ({w.count} times)" if w.count > 1 else ""
+            lines.append(
+                (
+                    "info",
+                    f"&nbsp;&nbsp;&nbsp;<code>{escape(w.id)}</code>{times}: {escape(w.message)}",
+                )
+            )
+        return lines
 
     def _failure_html(self, result: Any, *, allow_load: bool = False) -> str:
         """One failed run as HTML: run id, error, a clickable 'open log' link when present, and

@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from slab_qgis.results.run_warnings import RunWarning, read_warnings, tally
+
 RUN_INDEX_FILENAME = "runs.json"
 STUDY_FILENAME = "study.json"
 RESULT_FILENAME = "result.json"
@@ -62,6 +64,7 @@ class RunRecord:
     duration_s: float | None = None
     error: str | None = None
     attempts: int = 1
+    _warnings: list[RunWarning] | None = field(default=None, repr=False, compare=False)
 
     @property
     def ok(self) -> bool:
@@ -77,6 +80,12 @@ class RunRecord:
         if not isinstance(raw, dict):
             return {}
         return {str(k): str(v) for k, v in raw.items() if isinstance(v, str)}
+
+    def warnings(self) -> list[RunWarning]:
+        """The warnings the run reported (its ``result.json``; read once, then cached)."""
+        if self._warnings is None:
+            self._warnings = read_warnings(self.output_dir)
+        return self._warnings
 
     def max_values_path(self) -> str | None:
         """The run's ``max_values`` raster, read from its ``result.json`` (``None`` if absent)."""
@@ -121,6 +130,24 @@ class StudySummary:
             if not r.ok:
                 counts[r.error or "unknown error"] = counts.get(r.error or "unknown error", 0) + 1
         return counts
+
+    def warning_tally(self) -> dict[str, int]:
+        """For each warning id, how many runs reported it (most frequent first)."""
+        return tally(r.warnings() for r in self.runs)
+
+    @property
+    def n_with_warnings(self) -> int:
+        return sum(1 for r in self.runs if r.warnings())
+
+    def failure_groups(self) -> dict[str, list[RunRecord]]:
+        """The failed runs grouped by error, with each run's own "Full log: <path>" left out so the
+        same failure in many runs reads as one group."""
+        groups: dict[str, list[RunRecord]] = {}
+        for r in self.runs:
+            if not r.ok:
+                msg = (r.error or "unknown error").split("Full log:", 1)[0].strip()
+                groups.setdefault(msg, []).append(r)
+        return groups
 
     def successful_runs(self) -> list[RunRecord]:
         return [r for r in self.runs if r.ok]
