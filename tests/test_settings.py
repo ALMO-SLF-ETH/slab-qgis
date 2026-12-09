@@ -112,3 +112,36 @@ def test_dialog_shows_default_as_placeholder(qgis_app: QgsApplication, packaged_
         picker.lineEdit().placeholderText()
         == settings.runtime_defaults(packaged_manifest)["TOY_BIN"]
     )
+
+
+def test_settings_per_version_fall_back_to_the_model_name(qgis_app: QgsApplication) -> None:
+    from qgis.core import QgsSettings
+
+    QgsSettings().remove("slab_qgis/runtime_versions/toy_versions")
+    settings.set_runtime_value("toy_versions", "TOY_BIN", "/shared/toy")
+    # a version without its own value uses the model name's
+    assert settings.runtime_value("toy_versions", "TOY_BIN", "1.0.0") == "/shared/toy"
+    settings.set_runtime_value("toy_versions", "TOY_BIN", "/v2/toy", "2.0.0")
+    assert settings.runtime_value("toy_versions", "TOY_BIN", "2.0.0") == "/v2/toy"
+    assert settings.runtime_value("toy_versions", "TOY_BIN", "1.0.0") == "/shared/toy"
+    # an empty value of its own means "use the default", not the shared value
+    settings.set_runtime_value("toy_versions", "TOY_BIN", "", "1.0.0")
+    assert settings.runtime_value("toy_versions", "TOY_BIN", "1.0.0") == ""
+    assert settings.runtime_value("toy_versions", "TOY_BIN") == "/shared/toy"
+    QgsSettings().remove("slab_qgis/runtime_versions/toy_versions")
+    settings.set_runtime_value("toy_versions", "TOY_BIN", "")
+
+
+def test_dialog_saves_for_the_manifest_version_only(qgis_app: QgsApplication, manifest) -> None:
+    from qgis.core import QgsSettings
+
+    QgsSettings().remove("slab_qgis/runtime_versions/toy_settings")
+    settings.set_runtime_value("toy_settings", "TOY_BIN", "/shared/toy")
+    dlg = RuntimeSettingsDialog(manifest)  # manifest version "0"
+    picker = next(p for p in dlg.findChildren(QgsFileWidget) if p.filePath() == "/shared/toy")
+    picker.setFilePath("/v0/toy")
+    dlg._save_and_accept()
+    assert settings.runtime_value("toy_settings", "TOY_BIN", "0") == "/v0/toy"
+    assert settings.runtime_value("toy_settings", "TOY_BIN") == "/shared/toy"
+    assert settings.runtime_env(manifest)["TOY_BIN"] == "/v0/toy"
+    QgsSettings().remove("slab_qgis/runtime_versions/toy_settings")

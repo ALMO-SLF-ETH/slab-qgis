@@ -8,6 +8,11 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ### Added
 
+- **Several versions of a model side by side.** *Get models…* shows each model's installed versions
+  as rows under it. **Install version…** installs any version published for this platform
+  (pre-releases on request) next to the others; **Remove** deletes the selected version, or all
+  versions from the model row; **Open folder** shows where a version is installed. *Keep the
+  previous version when updating* keeps the old version when updating to the latest release.
 - Run warnings: when a model lists warnings in `result.json` (Slab-Pro from the run-diagnostics
   change on), the Run page shows "finished with N warnings" with the ids, each warning's first
   message and an *open log* link, for failed runs too; a sweep's summary counts the runs with
@@ -16,10 +21,21 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ### Changed
 
+- Model settings (e.g. `SLAB_PRO_BIN`) are stored per model version. A version without values of
+  its own uses those saved for the model name before, so existing settings keep working.
+- Installing a model resets its package-provided settings for the installed version only, instead
+  of for every version of the model.
 - With Slab-Pro from the run-diagnostics change on, a run folder holds the model's outputs
   (`max_values.tif`, `rasters/`, `particles/`, `warnings.json`) directly instead of in `raw/`, the
   same layout as a standalone Slab-Pro run. Older runs with `raw/` still load (results and "load
   results anyway").
+
+### Fixed
+
+- Installing or removing a model on Windows could fail with "Access is denied" when antivirus
+  software was still scanning the freshly unpacked files; the move and delete now retry for a few
+  seconds. A version whose files stay in use (e.g. by a running simulation) is reported, not
+  half-deleted silently.
 
 ## [0.1.1] - 2026-12-01
 

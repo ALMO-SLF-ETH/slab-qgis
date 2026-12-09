@@ -24,15 +24,21 @@ class RuntimeSettingsDialog(QDialog):
     def __init__(self, manifest: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._manifest = manifest
-        self.setWindowTitle(f"{manifest.name} — model settings")
+        self.setWindowTitle(f"{manifest.name} {manifest.version} — model settings")
 
         root = QVBoxLayout(self)
+        note = QLabel(
+            f"These settings apply to version {manifest.version} only; other installed versions "
+            "keep their own. An empty field uses the default shown in grey."
+        )
+        note.setWordWrap(True)
+        root.addWidget(note)
         form = QFormLayout()
         self._widgets: dict[str, QWidget] = {}
         defaults = settings.runtime_defaults(manifest)
         for var, spec in manifest.runtime.items():
             widget = _make_widget(str(spec.kind))
-            _set_value(widget, settings.runtime_value(manifest.name, var))
+            _set_value(widget, settings.manifest_runtime_value(manifest, var))
             if defaults.get(var):
                 # Shown greyed out while the field is empty: what the run uses if left unset.
                 _set_placeholder(widget, defaults[var])
@@ -52,7 +58,7 @@ class RuntimeSettingsDialog(QDialog):
 
     def _save_and_accept(self) -> None:
         for var, widget in self._widgets.items():
-            settings.set_runtime_value(self._manifest.name, var, _value(widget))
+            settings.set_manifest_runtime_value(self._manifest, var, _value(widget))
         self.accept()
 
 

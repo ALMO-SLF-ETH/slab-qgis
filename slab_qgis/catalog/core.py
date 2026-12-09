@@ -10,6 +10,8 @@ a ``fetch(url) -> bytes`` callable (see :mod:`slab_qgis.catalog.net` for the QGI
   package.
 * :func:`install_archive` unpacks a package into ``<models_root>/<id>/<version>/`` and returns the
   path of the ``model.toml`` it contains, which the plugin then registers like any other model.
+  Each version has its own folder, so several versions of one model can be installed at once;
+  :func:`list_releases` lists the versions a repository has published.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import re
 import shutil
 import sys
 import tarfile
+import time
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -133,6 +136,8 @@ class Release:
     version: str
     url: str  # human page
     assets: tuple[ReleaseAsset, ...] = field(default_factory=tuple)
+    prerelease: bool = False
+    published: str = ""  # ISO date, e.g. "2026-12-01"
 
     def asset(self, name: str) -> ReleaseAsset | None:
         return next((a for a in self.assets if a.name == name), None)
@@ -160,12 +165,37 @@ def parse_release(data: bytes | str | dict[str, Any]) -> Release:
         version=tag.removeprefix("v"),
         url=str(raw.get("html_url", "")),
         assets=tuple(assets),
+        prerelease=bool(raw.get("prerelease", False)),
+        published=str(raw.get("published_at") or "")[:10],
     )
 
 
 def latest_release(repository: str, fetch: Fetch) -> Release:
     """The repository's latest (non-draft, non-pre-release) release."""
     return parse_release(fetch(f"{GITHUB_API}/repos/{repository}/releases/latest"))
+
+
+def list_releases(repository: str, fetch: Fetch) -> list[Release]:
+    """The repository's published releases (pre-releases included, drafts not), newest first.
+
+    Reads the most recent 100, which GitHub returns in one page.
+    """
+    raw = json.loads(fetch(f"{GITHUB_API}/repos/{repository}/releases?per_page=100"))
+    if not isinstance(raw, list):
+        raise CatalogError("unexpected release list")
+    releases = [parse_release(item) for item in raw if not item.get("draft")]
+    return sorted(releases, key=lambda r: version_key(r.version), reverse=True)
+
+
+def releases_for_platform(
+    model: CatalogModel, releases: list[Release], platform_key: str
+) -> list[Release]:
+    """The releases that carry a package of ``model`` for ``platform_key``."""
+    return [
+        r
+        for r in releases
+        if (name := model.asset_name(platform_key, r.version)) and r.asset(name) is not None
+    ]
 
 
 def pick_asset(model: CatalogModel, release: Release, platform_key: str) -> ReleaseAsset:
@@ -253,8 +283,8 @@ def install_archive(archive: Path, models_root: Path, model_id: str, version: st
         _extract(archive, staging)
         relative = find_manifest(staging).relative_to(staging)
         _restore_exec_bits(staging)
-        shutil.rmtree(target, ignore_errors=True)
-        staging.rename(target)
+        _remove_tree(target)
+        _retry(lambda: staging.rename(target))
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -286,4 +316,38 @@ def installed_models(models_root: Path) -> list[InstalledModel]:
 
 
 def remove_version(models_root: Path, model_id: str, version: str) -> None:
-    shutil.rmtree(models_root / model_id / version, ignore_errors=True)
+    _remove_tree(models_root / model_id / version)
+
+
+#: How long to retry a move or delete that Windows refuses because a file is briefly in use.
+RETRY_SECONDS = 10.0
+
+
+def _retry(action: Callable[[], object], seconds: float | None = None) -> None:
+    """Run ``action``, retrying on ``PermissionError`` for up to ``seconds``.
+
+    On Windows, files just written (e.g. a package's .exe and .dll files) are often held open for
+    a moment by antivirus scanning or the search indexer, and moving or deleting their folder then
+    fails with "Access is denied" although it succeeds a little later.
+    """
+    deadline = time.monotonic() + (RETRY_SECONDS if seconds is None else seconds)
+    delay = 0.1
+    while True:
+        try:
+            action()
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 1.0)
+
+
+def _remove_tree(path: Path) -> None:
+    """Delete ``path`` (a folder) if it exists, retrying files that are briefly in use."""
+    if not path.exists():
+        return
+    try:
+        _retry(lambda: shutil.rmtree(path))
+    except PermissionError as exc:
+        raise CatalogError(f"could not delete {path}: a file in it is in use ({exc})") from exc

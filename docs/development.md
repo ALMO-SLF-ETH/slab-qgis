@@ -92,7 +92,7 @@ slab_qgis/                  the plugin package (this folder is what QGIS loads)
   metadata.txt              QGIS plugin metadata (name, version, QGIS versions, links)
   plugin.py                 SlabQgisPlugin: toolbar/menu action, dock lifecycle, update check
   engine.py                 the slab-sweep engine: installed, or bundled in _vendor/
-  settings.py               per-model runtime settings and the model list (QgsSettings)
+  settings.py               runtime settings per model version and the model list (QgsSettings)
   state.py                  shared StudyState (manifest, inputs, params, sweep config)
   sweep_plan.py             plain-data sweep config -> engine distributions + strategy; run count
   catalog/                  published models: registry, GitHub releases, safe installs, updates

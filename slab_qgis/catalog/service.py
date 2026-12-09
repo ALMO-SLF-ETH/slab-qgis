@@ -1,8 +1,10 @@
 """The plugin's model catalogue: registry, installs in the QGIS profile, and update checks.
 
-Installed models live in ``<QGIS profile>/slab_qgis/models/<id>/<version>/``. Installing one
-registers its ``model.toml`` in the model list (replacing an older installed version), so it is
-selectable at once. The registry is the bundled ``resources/models.json``, refreshed from
+Installed models live in ``<QGIS profile>/slab_qgis/models/<id>/<version>/``, one folder per
+version, so several versions of a model can be installed side by side. Installing one registers
+its ``model.toml`` in the model list, so it is selectable at once. Updating to the latest release
+replaces the newest installed version unless asked to keep it; installing a chosen version never
+removes another. The registry is the bundled ``resources/models.json``, refreshed from
 :data:`REGISTRY_URL` when the network allows, so new models can be offered without a plugin
 release.
 
@@ -69,6 +71,11 @@ def installed() -> dict[str, InstalledModel]:
     return newest
 
 
+def installed_versions(model_id: str) -> list[InstalledModel]:
+    """Every installed version of ``model_id``, newest first."""
+    return [item for item in core.installed_models(models_root()) if item.id == model_id]
+
+
 # ---------------------------------------------------------------------------
 # Install / remove
 # ---------------------------------------------------------------------------
@@ -82,15 +89,23 @@ class InstallResult:
 
 
 def install(
-    model: CatalogModel, fetch: Fetch, download: Callable[[str, Path], Path]
+    model: CatalogModel,
+    fetch: Fetch,
+    download: Callable[[str, Path], Path],
+    *,
+    release: core.Release | None = None,
+    keep_previous: bool = False,
 ) -> InstallResult:
-    """Download this platform's package of ``model``'s latest release, install and register it.
+    """Download this platform's package of ``model``, install and register it.
 
-    An older installed version is unregistered and deleted once the new one is in place. Stored
-    runtime settings that the package provides a default for (e.g. the binary's path) are reset,
-    so the installed package's own files are used.
+    Without ``release`` this installs the latest release and, unless ``keep_previous``, replaces
+    the newest installed version once the new one is in place (only if the latest is newer).
+    With ``release`` (a version the user chose) no other version is removed. Runtime settings
+    the package provides a default for (e.g. the binary's path) are reset to that default for
+    the installed version, so its own files are used; other versions keep their settings.
     """
-    release = core.latest_release(model.repository, fetch)
+    chosen = release is not None
+    release = release or core.latest_release(model.repository, fetch)
     asset = core.pick_asset(model, release, core.platform_key())
     previous = installed().get(model.id)
     with tempfile.TemporaryDirectory() as tmp:
@@ -102,26 +117,36 @@ def install(
     if engine.AVAILABLE:
         manifest = engine.load_manifest(manifest_path)  # fails loudly on an invalid manifest
         for var in settings.runtime_defaults(manifest):
-            if settings.runtime_value(manifest.name, var):
-                settings.set_runtime_value(manifest.name, var, "")
+            if settings.manifest_runtime_value(manifest, var):
+                settings.set_manifest_runtime_value(manifest, var, "")
                 cleared.append(var)
 
     settings.add_model(str(manifest_path))
     replaced = ""
-    if previous is not None and previous.version != release.version:
-        settings.remove_model(str(previous.manifest))
-        core.remove_version(models_root(), model.id, previous.version)
+    if (
+        not chosen
+        and not keep_previous
+        and previous is not None
+        and core.is_newer(release.version, previous.version)
+    ):
+        remove(model.id, previous.version)
         replaced = previous.version
     settings.set_last_model(str(manifest_path))
     return InstallResult(model, release.version, manifest_path, replaced, tuple(cleared))
 
 
+def remove(model_id: str, version: str) -> None:
+    """Unregister and delete one installed version of ``model_id``."""
+    for item in installed_versions(model_id):
+        if item.version == version:
+            settings.remove_model(str(item.manifest))
+    core.remove_version(models_root(), model_id, version)
+
+
 def uninstall(model_id: str) -> None:
     """Unregister and delete every installed version of ``model_id``."""
-    for item in core.installed_models(models_root()):
-        if item.id == model_id:
-            settings.remove_model(str(item.manifest))
-            core.remove_version(models_root(), item.id, item.version)
+    for item in installed_versions(model_id):
+        remove(model_id, item.version)
 
 
 # ---------------------------------------------------------------------------
