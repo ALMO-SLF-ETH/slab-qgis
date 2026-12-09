@@ -15,6 +15,7 @@ The heavy raster work runs off the main thread in :class:`_AggregateTask`.
 from __future__ import annotations
 
 import contextlib
+import html
 import os
 from pathlib import Path
 from typing import Any
@@ -30,17 +31,19 @@ from qgis.core import (
     QgsTask,
 )
 from qgis.gui import QgsFileWidget
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, QUrl
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QDoubleSpinBox,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -56,7 +59,8 @@ from slab_qgis.results.aggregate import (
     aggregate_max_values,
 )
 from slab_qgis.results.load_run import load_run_outputs
-from slab_qgis.results.study import StudySummary, load_study
+from slab_qgis.results.run_warnings import find_log
+from slab_qgis.results.study import RunRecord, StudySummary, load_study
 from slab_qgis.state import StudyState
 
 #: Friendly display name for each aggregate layer key (see results.aggregate.LAYER_FILENAMES).
@@ -74,6 +78,7 @@ _METRIC_HEAD = (
     "Max velocity (m/s)",
     "Impacted area (m²)",
     "Duration (s)",
+    "Warnings",
     "Error",
 )
 
@@ -102,10 +107,28 @@ class ResultsPage(QWidget):
         picker.addWidget(load_btn, 0)
         root.addLayout(picker)
 
+        # The study summary: one line per fact, warning id and distinct failure, in a scroll area
+        # so a sweep with many failures does not push the table off the page. Run ids in the
+        # failure lines link to the run's log.
         self._header = QLabel("Load a sweep's project folder to inspect its runs.")
         self._header.setWordWrap(True)
         self._header.setTextFormat(Qt.TextFormat.RichText)
-        root.addWidget(self._header)
+        self._header.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self._header.setOpenExternalLinks(True)
+        self._header.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        self._header_scroll = QScrollArea()
+        self._header_scroll.setWidget(self._header)
+        self._header_scroll.setWidgetResizable(True)
+        self._header_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # The table below takes the remaining space, so without a minimum the summary shrinks to a
+        # few lines; give it room for about 14 lines (it scrolls beyond that, up to 36 lines tall).
+        line = self._header.fontMetrics().lineSpacing()
+        self._header_scroll.setMinimumHeight(line * 14)
+        self._header_scroll.setMaximumHeight(line * 36)
+        root.addWidget(self._header_scroll)
 
         self._table = QTableWidget()
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -227,9 +250,16 @@ class ResultsPage(QWidget):
             lines.append(
                 f"⚠ Not reproducible — git-dirty at run time: {', '.join(sorted(set(dirty)))}"
             )
-        fails = s.failures()
-        if fails:
-            lines.append("Failures: " + "; ".join(f"{n}x {msg}" for msg, n in fails.items()))
+        indent = "&nbsp;&nbsp;&nbsp;• "
+        warned = s.warning_tally()
+        if warned:
+            lines.append(f"⚠ Warnings in {s.n_with_warnings} run(s):")
+            lines.extend(f"{indent}{html.escape(wid)} — {n} run(s)" for wid, n in warned.items())
+        groups = s.failure_groups()
+        if groups:
+            lines.append(f"✗ Failures in {s.n_failed} run(s):")
+            for msg, runs in groups.items():
+                lines.append(f"{indent}{html.escape(msg)} — {len(runs)} run(s): {_run_links(runs)}")
         self._header.setText("<br>".join(lines))
 
     def _populate_table(self) -> None:
@@ -256,6 +286,7 @@ class ResultsPage(QWidget):
                 _num_cell("", None),  # Max velocity
                 _num_cell("", None),  # Impacted area
                 _num_cell(dur, run.duration_s),
+                _warnings_cell(run),
                 _text_cell(run.error or ""),
             ]
             for col, item in enumerate(cells):
@@ -540,6 +571,25 @@ def _num_cell(text: str, value: float | int | None) -> _SortableItem:
     item = _SortableItem(text)
     if isinstance(value, (int, float)):
         item.setData(_SORT_ROLE, float(value))
+    return item
+
+
+def _run_links(runs: list[RunRecord]) -> str:
+    """The runs' ids, each linking to its log file when there is one."""
+    links = []
+    for run in runs:
+        log = find_log(run.output_dir)
+        name = html.escape(run.run_id)
+        links.append(f'<a href="{QUrl.fromLocalFile(log).toString()}">{name}</a>' if log else name)
+    return ", ".join(links)
+
+
+def _warnings_cell(run: RunRecord) -> _SortableItem:
+    """The number of warning ids a run reported; the ids and first messages as tooltip."""
+    found = run.warnings()
+    item = _num_cell(str(len(found)) if found else "", len(found))
+    if found:
+        item.setToolTip("\n".join(f"{w.id}: {w.message}" for w in found))
     return item
 
 

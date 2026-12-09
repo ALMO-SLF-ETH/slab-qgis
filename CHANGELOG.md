@@ -13,6 +13,11 @@ All notable changes to Slab-QGIS are documented here. The format follows
   (pre-releases on request) next to the others; **Remove** deletes the selected version, or all
   versions from the model row; **Open folder** shows where a version is installed. *Keep the
   previous version when updating* keeps the old version when updating to the latest release.
+- Run warnings: when a model lists warnings in `result.json` (Slab-Pro from the run-diagnostics
+  change on), the Run page shows "finished with N warnings" with the ids, each warning's first
+  message and an *open log* link, for failed runs too; a sweep's summary counts the runs with
+  warnings per id; the Results page has a Warnings column (ids and messages as tooltip) and a
+  per-id count in its header. Without such a list nothing changes.
 
 ### Changed
 
@@ -20,6 +25,10 @@ All notable changes to Slab-QGIS are documented here. The format follows
   its own uses those saved for the model name before, so existing settings keep working.
 - Installing a model resets its package-provided settings for the installed version only, instead
   of for every version of the model.
+- With Slab-Pro from the run-diagnostics change on, a run folder holds the model's outputs
+  (`max_values.tif`, `rasters/`, `particles/`, `warnings.json`) directly instead of in `raw/`, the
+  same layout as a standalone Slab-Pro run. Older runs with `raw/` still load (results and "load
+  results anyway").
 
 ### Fixed
 
