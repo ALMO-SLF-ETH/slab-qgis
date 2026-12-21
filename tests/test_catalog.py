@@ -14,6 +14,7 @@ from qgis.core import QgsApplication
 from slab_qgis import settings
 from slab_qgis.catalog import core, service
 from slab_qgis.catalog.core import CatalogError
+from slab_qgis.tasks import run_now as _run_now  # a synchronous stand-in for the QgsTask runner
 
 _MANIFEST = """
 [model]
@@ -336,23 +337,30 @@ def test_remove_one_version(github: FakeGitHub) -> None:
     assert settings.registered_models() == []
 
 
-def _run_now(_title, work, done):  # synchronous stand-in for the QgsTask runner
-    try:
-        result, error = work(), None
-    except Exception as exc:
-        result, error = None, exc
-    done(result, error)
-
-
 def _rows(dialog) -> list[list[str]]:
-    """The tree as text: model rows, each followed by its version rows."""
+    """The published models as text: model rows, each followed by its version rows."""
+    from slab_qgis.panels.models_dialog import LOCAL_GROUP
+
     out = []
     for i in range(dialog.tree.topLevelItemCount()):
         top = dialog.tree.topLevelItem(i)
+        if top.text(0) == LOCAL_GROUP:
+            continue
         out.append([top.text(c) for c in range(4)])
         for j in range(top.childCount()):
             out.append([top.child(j).text(c) for c in range(4)])
     return out
+
+
+def _local_rows(dialog) -> list[list[str]]:
+    """The "Local models" group's rows as text."""
+    from slab_qgis.panels.models_dialog import LOCAL_GROUP
+
+    for i in range(dialog.tree.topLevelItemCount()):
+        top = dialog.tree.topLevelItem(i)
+        if top.text(0) == LOCAL_GROUP:
+            return [[top.child(j).text(c) for c in range(4)] for j in range(top.childCount())]
+    raise AssertionError("no Local models group")
 
 
 def test_models_dialog_lists_installs_and_removes(github: FakeGitHub) -> None:
@@ -485,3 +493,138 @@ def test_models_dialog_shows_a_release_without_this_platforms_package(github: Fa
     assert row[2] == "—"  # checked, nothing installable (not "…", which means still checking)
     assert row[3] == "not available: Toy 0.1.0 has no file toy-0.1.0-testos.zip"
     assert not dialog.install_button.isEnabled()
+
+
+# --- local models ---------------------------------------------------------------------------
+def _local_manifest(folder: Path, version: str = "0.1.0", name: str = "local_toy") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "model.toml"
+    text = _MANIFEST.format(version=version).replace('name = "toy_pkg"', f'name = "{name}"')
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_models_dialog_adds_reloads_and_removes_a_local_model(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    from slab_qgis.panels.models_dialog import ModelsDialog
+
+    manifest = _local_manifest(tmp_path / "checkout")
+    dialog = ModelsDialog(fetch=github.fetch, download=github.download, runner=_run_now)
+    notified: list[str] = []
+    dialog.installed_callback = notified.append
+    assert _local_rows(dialog) == []
+
+    dialog.choose_manifest = lambda: str(manifest)
+    dialog.add_local_button.click()
+    assert _local_rows(dialog) == [["local_toy", "0.1.0", "", "added"]]
+    assert settings.registered_models() == [str(manifest)]
+    assert notified == [str(manifest)]
+    # the new row is selected, with the actions for a local model
+    assert dialog.reload_button.isEnabled()
+    assert dialog.remove_button.text() == "Remove from list"
+    assert dialog.settings_button.isEnabled()  # the manifest declares a runtime setting
+    assert dialog.folder_button.isEnabled()
+    assert not dialog.install_button.isEnabled()
+
+    dialog.add_local_button.click()  # the same manifest again is not added twice
+    assert settings.registered_models() == [str(manifest)]
+    assert "Already in the model list" in dialog.message.text()
+
+    # a rebuilt local model: reload reads the manifest again
+    _local_manifest(tmp_path / "checkout", version="0.2.0")
+    dialog.reload_button.click()
+    assert _local_rows(dialog) == [["local_toy", "0.2.0", "", "reloaded"]]
+    assert notified[-1] == str(manifest)
+
+    edited: list[str] = []
+    dialog.edit_settings = lambda m: edited.append(f"{m.name} {m.version}")
+    dialog.settings_button.click()
+    assert edited == ["local_toy 0.2.0"]
+
+    questions: list[str] = []
+    dialog.confirm = lambda q: questions.append(q) or False
+    dialog.remove_button.click()  # declined: nothing changes
+    assert settings.registered_models() == [str(manifest)]
+    assert questions[0].startswith("Remove local_toy 0.2.0 from the model list?")
+    assert "Its files stay on disk" in questions[0]
+
+    dialog.confirm = lambda _q: True
+    dialog.remove_button.click()
+    assert settings.registered_models() == []
+    assert manifest.is_file()  # a local model's files are never deleted
+    assert _local_rows(dialog) == []
+    assert notified[-1] == ""
+
+
+def test_models_dialog_rejects_an_invalid_local_manifest(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    from slab_qgis.panels.models_dialog import ModelsDialog
+
+    bad = tmp_path / "bad.toml"
+    bad.write_text("[model]\nname = 'x'\n", encoding="utf-8")
+    dialog = ModelsDialog(fetch=github.fetch, download=github.download, runner=_run_now)
+    dialog.choose_manifest = lambda: str(bad)
+    dialog.add_local_button.click()
+    assert settings.registered_models() == []
+    assert dialog.message.text().startswith("Not added — invalid manifest")
+
+
+def test_models_dialog_reports_a_missing_local_model(github: FakeGitHub, tmp_path: Path) -> None:
+    from slab_qgis.panels.models_dialog import ModelsDialog
+
+    manifest = _local_manifest(tmp_path / "gone")
+    settings.add_model(str(manifest))
+    manifest.unlink()
+    dialog = ModelsDialog(fetch=github.fetch, download=github.download, runner=_run_now)
+    (row,) = _local_rows(dialog)
+    assert row[3] == "missing: the file was moved or deleted"
+
+
+def test_installed_versions_are_not_listed_as_local(github: FakeGitHub) -> None:
+    from slab_qgis.panels.models_dialog import ModelsDialog
+
+    _toy(github, "1.0.0")
+    dialog = ModelsDialog(fetch=github.fetch, download=github.download, runner=_run_now)
+    dialog.install_button.click()
+    assert _local_rows(dialog) == []
+    # an installed version has settings too
+    dialog.tree.setCurrentItem(dialog.tree.topLevelItem(0).child(0))
+    assert dialog.settings_button.isEnabled()
+    edited: list[str] = []
+    dialog.edit_settings = lambda m: edited.append(m.version)
+    dialog.settings_button.click()
+    assert edited == ["1.0.0"]
+
+
+def test_panel_has_only_the_model_list_and_manage_models(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    from qgis.PyQt.QtWidgets import QAbstractButton
+    from slab_qgis.panels.main_panel import MainPanel
+
+    panel = MainPanel()
+    header_buttons = [
+        b.text()
+        for b in panel.findChildren(QAbstractButton)
+        if b.text() in ("Manage models…", "Get models…", "Add…", "Remove", "Model settings…")
+    ]
+    assert header_buttons == ["Manage models…"]
+
+    first = _local_manifest(tmp_path / "a", name="model_a")
+    second = _local_manifest(tmp_path / "b", name="model_b")
+    settings.add_model(str(first))  # as "Add local model…" does
+    panel._on_models_changed(str(first))
+    assert panel.state.manifest.name == "model_a"
+    panel.state.param_values["x"] = 1  # the user's edits
+
+    settings.add_model(str(second))
+    settings.remove_model(str(second))
+    panel._on_models_changed("")  # another model was removed: the current one is kept as is
+    assert panel.state.manifest_path == str(first)
+    assert panel.state.param_values.get("x") == 1
+
+    settings.remove_model(str(first))
+    panel._on_models_changed("")  # the current model was removed
+    assert panel.state.manifest is None

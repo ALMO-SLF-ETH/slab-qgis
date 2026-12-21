@@ -9,7 +9,10 @@ A sweep can be thousands of runs, so this page never loads every run's temporal 
   worst-case envelope, optional weighted percentile) and loads just those, filling the table's
   per-run metric columns from the same pass.
 
-The heavy raster work runs off the main thread in :class:`_AggregateTask`.
+The heavy work runs off the main thread, so QGIS stays responsive even for thousands of runs:
+reading the project (every run's ``result.json`` and log) in a background task, the raster work in
+:class:`_AggregateTask`. The GUI thread only fills the table, which is sized to its contents once
+per fill: with per-cell resizing, each written cell re-measured every row (minutes for 1000 runs).
 """
 
 from __future__ import annotations
@@ -45,6 +48,7 @@ from qgis.PyQt.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -62,6 +66,7 @@ from slab_qgis.results.load_run import load_run_outputs
 from slab_qgis.results.run_warnings import find_log
 from slab_qgis.results.study import RunRecord, StudySummary, load_study
 from slab_qgis.state import StudyState
+from slab_qgis.tasks import Runner, task_runner
 
 #: Friendly display name for each aggregate layer key (see results.aggregate.LAYER_FILENAMES).
 _LAYER_LABELS = {
@@ -86,13 +91,28 @@ _METRIC_HEAD = (
 class ResultsPage(QWidget):
     """Browse a sweep's runs and build weighted hazard maps from them."""
 
-    def __init__(self, state: StudyState, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, state: StudyState, parent: QWidget | None = None, *, runner: Runner = task_runner
+    ) -> None:
         super().__init__(parent)
         self._state = state
+        self._run = runner
         self._summary: StudySummary | None = None
         self._task: _AggregateTask | None = None
+        self._load_generation = 0  # a newer Load makes an older one's late result stale
+        self._metric_base = len(_BASE_HEAD)  # first metric column, set per loaded study
 
-        root = QVBoxLayout(self)
+        # The page fills the dock, the table growing with it. Only a dock shorter than every
+        # section's minimum makes the whole page scroll, so the controls below stay reachable.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        page_scroll = QScrollArea(self)
+        page_scroll.setWidgetResizable(True)
+        page_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        outer.addWidget(page_scroll)
+        content = QWidget()
+        page_scroll.setWidget(content)
+        root = QVBoxLayout(content)
         root.setContentsMargins(8, 8, 8, 8)
 
         # Project picker.
@@ -102,14 +122,14 @@ class ResultsPage(QWidget):
         self._folder.setStorageMode(QgsFileWidget.StorageMode.GetDirectory)
         self._folder.setDialogTitle("Choose a sweep's project folder (contains runs.json)")
         picker.addWidget(self._folder, 1)
-        load_btn = QPushButton("Load")
-        load_btn.clicked.connect(self._on_load)
-        picker.addWidget(load_btn, 0)
+        self._load_project_btn = QPushButton("Load")
+        self._load_project_btn.clicked.connect(self._on_load)
+        picker.addWidget(self._load_project_btn, 0)
         root.addLayout(picker)
 
         # The study summary: one line per fact, warning id and distinct failure, in a scroll area
-        # so a sweep with many failures does not push the table off the page. Run ids in the
-        # failure lines link to the run's log.
+        # so a sweep with many failures does not push the table off the page; it is sized to its
+        # text (see _fit_header). Run ids in the failure lines link to the run's log.
         self._header = QLabel("Load a sweep's project folder to inspect its runs.")
         self._header.setWordWrap(True)
         self._header.setTextFormat(Qt.TextFormat.RichText)
@@ -123,12 +143,8 @@ class ResultsPage(QWidget):
         self._header_scroll.setWidget(self._header)
         self._header_scroll.setWidgetResizable(True)
         self._header_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        # The table below takes the remaining space, so without a minimum the summary shrinks to a
-        # few lines; give it room for about 14 lines (it scrolls beyond that, up to 36 lines tall).
-        line = self._header.fontMetrics().lineSpacing()
-        self._header_scroll.setMinimumHeight(line * 14)
-        self._header_scroll.setMaximumHeight(line * 36)
-        root.addWidget(self._header_scroll)
+        self._line = self._header.fontMetrics().lineSpacing()
+        self._header_scroll.setMinimumHeight(self._line * self._HEADER_MIN_LINES)
 
         self._table = QTableWidget()
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -137,7 +153,23 @@ class ResultsPage(QWidget):
         # Click a column header to sort by it (click again to flip ascending/descending). Numeric
         # columns sort by value, not text, via _SortableItem (see below).
         self._table.setSortingEnabled(True)
-        root.addWidget(self._table, 1)
+        # Sized to the contents once per fill (see _fit_columns), never per cell; the user can
+        # still drag a column wider.
+        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        row_height = self._table.verticalHeader().defaultSectionSize()
+        chrome = self._table.horizontalHeader().sizeHint().height() + 2 * self._table.frameWidth()
+        self._table.setMinimumHeight(chrome + self._TABLE_MIN_ROWS * row_height)
+
+        # Summary and table share the height the dock has left: the summary takes what its text
+        # needs (up to a cap), the table everything else. Drag the divider to shift space.
+        self._splitter = QSplitter(Qt.Orientation.Vertical)
+        self._splitter.addWidget(self._header_scroll)
+        self._splitter.addWidget(self._table)
+        self._splitter.setStretchFactor(0, 0)
+        self._splitter.setStretchFactor(1, 1)
+        self._splitter.setChildrenCollapsible(False)
+        root.addWidget(self._splitter, 1)
+        self._fit_header()
 
         row_actions = QHBoxLayout()
         self._load_btn = QPushButton("Load full result")
@@ -216,51 +248,63 @@ class ResultsPage(QWidget):
 
     # -- loading a study ---------------------------------------------------------------
     def _on_load(self) -> None:
+        """Read the project in the background, then show it (see :meth:`_show_study`)."""
         root = self._folder.filePath().strip()
         if not root or not os.path.isdir(root):
             self._set_status("Choose a project folder first.")
             return
-        self._summary = load_study(root, self._state.manifest)
-        self._populate_header()
+        self._load_generation += 1
+        generation = self._load_generation
+        manifest = self._state.manifest
+        self._load_project_btn.setEnabled(False)
+        self._compute_btn.setEnabled(False)
+        self._set_status(f"Reading {root}…")
+
+        def work() -> tuple[StudySummary, str]:
+            summary = load_study(root, manifest)
+            for run in summary.runs:
+                run.warnings()  # read every result.json here, not on the GUI thread
+            return summary, _header_html(summary)
+
+        def done(result: Any, error: Exception | None) -> None:
+            if generation != self._load_generation:
+                return  # a newer Load superseded this one
+            self._load_project_btn.setEnabled(True)
+            if error is not None:
+                self._set_status(f"Could not read {root}: {error}")
+                return
+            self._show_study(*result)
+
+        self._run("Reading Slab-QGIS results", work, done)
+
+    def _show_study(self, summary: StudySummary, header: str) -> None:
+        self._summary = summary
+        self._header.setText(header)
+        self._fit_header()
         self._populate_table()
-        self._compute_btn.setEnabled(self._summary.n_success > 0)
-        if self._summary.n_total == 0:
+        self._compute_btn.setEnabled(summary.n_success > 0)
+        if summary.n_total == 0:
             self._set_status("No runs found here yet (no runs.json).")
         else:
-            self._set_status(f"Loaded {self._summary.n_total} run(s).")
+            self._set_status(f"Loaded {summary.n_total} run(s).")
 
-    def _populate_header(self) -> None:
-        s = self._summary
-        if s is None:
-            return
-        lines = [
-            f"<b>{s.project}</b> — {s.manifest.get('name', 'model')} "
-            f"{s.manifest.get('version', '')}",
-            f"Scheme: <b>{s.scheme or 'n/a'}</b>"
-            + (f", seed {s.seed}" if s.seed is not None else "")
-            + f" · Runs: {s.n_total} (✓ {s.n_success} / ✗ {s.n_failed})",
-        ]
-        if s.swept:
-            swept = "; ".join(f"{p.header} ~ {p.summary()}" for p in s.swept)
-            lines.append(f"Swept: {swept}")
-        if s.total_duration_s:
-            lines.append(f"Total compute time: {s.total_duration_s:.0f} s")
-        dirty = s.dirty_components()
-        if dirty:
-            lines.append(
-                f"⚠ Not reproducible — git-dirty at run time: {', '.join(sorted(set(dirty)))}"
-            )
-        indent = "&nbsp;&nbsp;&nbsp;• "
-        warned = s.warning_tally()
-        if warned:
-            lines.append(f"⚠ Warnings in {s.n_with_warnings} run(s):")
-            lines.extend(f"{indent}{html.escape(wid)} — {n} run(s)" for wid, n in warned.items())
-        groups = s.failure_groups()
-        if groups:
-            lines.append(f"✗ Failures in {s.n_failed} run(s):")
-            for msg, runs in groups.items():
-                lines.append(f"{indent}{html.escape(msg)} — {len(runs)} run(s): {_run_links(runs)}")
-        self._header.setText("<br>".join(lines))
+    #: The summary shows at least this many lines and grows to its text up to the cap (it scrolls
+    #: beyond); the table always shows at least this many rows.
+    _HEADER_MIN_LINES = 3
+    _HEADER_MAX_LINES = 10
+    _TABLE_MIN_ROWS = 5
+
+    def _fit_header(self) -> None:
+        """Size the summary to its text (between the line limits); the table gets the rest."""
+        width = max(self._header_scroll.viewport().width(), 300)
+        needed = self._header.heightForWidth(width) + 2 * self._header.margin() + 4
+        height = max(
+            self._line * self._HEADER_MIN_LINES, min(needed, self._line * self._HEADER_MAX_LINES)
+        )
+        self._header_scroll.setMaximumHeight(height)
+        total = sum(self._splitter.sizes())
+        if total > height:
+            self._splitter.setSizes([height, total - height])
 
     def _populate_table(self) -> None:
         s = self._summary
@@ -272,6 +316,8 @@ class ResultsPage(QWidget):
         # Disable sorting while filling: with it on, each setItem would re-sort and shuffle the rows
         # we are still writing. Re-enabled at the end; the table starts in run order until clicked.
         self._table.setSortingEnabled(False)
+        self._table.setUpdatesEnabled(False)
+        self._table.setRowCount(0)  # drop the previous study's cells in one go
         self._table.setColumnCount(len(headers))
         self._table.setHorizontalHeaderLabels(headers)
         self._table.setRowCount(len(s.runs))
@@ -291,11 +337,14 @@ class ResultsPage(QWidget):
             ]
             for col, item in enumerate(cells):
                 self._table.setItem(row, col, item)
-        header = self._table.horizontalHeader()
-        if header is not None:
-            header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._metric_base = len(_BASE_HEAD) + len(swept_cols)  # first metric column
         self._table.setSortingEnabled(True)
+        self._fit_columns()
+
+    def _fit_columns(self) -> None:
+        """Size the columns to their contents once, then let the table repaint."""
+        self._table.resizeColumnsToContents()
+        self._table.setUpdatesEnabled(True)
 
     # -- aggregation -------------------------------------------------------------------
     def _on_compute(self) -> None:
@@ -348,26 +397,30 @@ class ResultsPage(QWidget):
         self._set_status(f"Could not build hazard maps: {msg}")
 
     def _fill_metrics(self, result: AggregateResult) -> None:
-        base = getattr(self, "_metric_base", len(_BASE_HEAD))
+        base = self._metric_base
         # Sorting may have moved rows since the table was built, so resolve each run's row by its id
         # (column 0) rather than by a stored index. Pause sorting so the writes don't reshuffle.
         self._table.setSortingEnabled(False)
+        self._table.setUpdatesEnabled(False)
+        rows = self._rows_by_run()
         for run_id, m in result.per_run.items():
-            row = self._row_for_run(run_id)
+            row = rows.get(run_id)
             if row is None:
                 continue
             self._table.setItem(row, base, _num_cell(f"{m.max_height:.3g}", m.max_height))
             self._table.setItem(row, base + 1, _num_cell(f"{m.max_velocity:.3g}", m.max_velocity))
             self._table.setItem(row, base + 2, _num_cell(f"{m.impacted_area:.0f}", m.impacted_area))
         self._table.setSortingEnabled(True)
+        self._fit_columns()
 
-    def _row_for_run(self, run_id: str) -> int | None:
-        """The current visual row whose Run cell (column 0) holds ``run_id``, or None."""
+    def _rows_by_run(self) -> dict[str, int]:
+        """Each run id's current visual row (the Run cell, column 0)."""
+        rows: dict[str, int] = {}
         for row in range(self._table.rowCount()):
             item = self._table.item(row, 0)
-            if item is not None and item.text() == run_id:
-                return row
-        return None
+            if item is not None:
+                rows[item.text()] = row
+        return rows
 
     def _load_aggregate_layers(self, layers: dict[str, str]) -> int:
         project = QgsProject.instance()
@@ -572,6 +625,38 @@ def _num_cell(text: str, value: float | int | None) -> _SortableItem:
     if isinstance(value, (int, float)):
         item.setData(_SORT_ROLE, float(value))
     return item
+
+
+def _header_html(s: StudySummary) -> str:
+    """The study summary shown above the table: one line per fact, warning id and distinct failure.
+
+    Reads every run's warnings and looks up each failed run's log, so it runs in the background.
+    """
+    lines = [
+        f"<b>{s.project}</b> — {s.manifest.get('name', 'model')} {s.manifest.get('version', '')}",
+        f"Scheme: <b>{s.scheme or 'n/a'}</b>"
+        + (f", seed {s.seed}" if s.seed is not None else "")
+        + f" · Runs: {s.n_total} (✓ {s.n_success} / ✗ {s.n_failed})",
+    ]
+    if s.swept:
+        swept = "; ".join(f"{p.header} ~ {p.summary()}" for p in s.swept)
+        lines.append(f"Swept: {swept}")
+    if s.total_duration_s:
+        lines.append(f"Total compute time: {s.total_duration_s:.0f} s")
+    dirty = s.dirty_components()
+    if dirty:
+        lines.append(f"⚠ Not reproducible — git-dirty at run time: {', '.join(sorted(set(dirty)))}")
+    indent = "&nbsp;&nbsp;&nbsp;• "
+    warned = s.warning_tally()
+    if warned:
+        lines.append(f"⚠ Warnings in {s.n_with_warnings} run(s):")
+        lines.extend(f"{indent}{html.escape(wid)} — {n} run(s)" for wid, n in warned.items())
+    groups = s.failure_groups()
+    if groups:
+        lines.append(f"✗ Failures in {s.n_failed} run(s):")
+        for msg, runs in groups.items():
+            lines.append(f"{indent}{html.escape(msg)} — {len(runs)} run(s): {_run_links(runs)}")
+    return "<br>".join(lines)
 
 
 def _run_links(runs: list[RunRecord]) -> str:

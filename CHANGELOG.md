@@ -8,8 +8,8 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ### Added
 
-- **Several versions of a model side by side.** *Get models…* shows each model's installed versions
-  as rows under it. **Install version…** installs any version published for this platform
+- **Several versions of a model side by side.** *Manage models…* shows each model's installed
+  versions as rows under it. **Install version…** installs any version published for this platform
   (pre-releases on request) next to the others; **Remove** deletes the selected version, or all
   versions from the model row; **Open folder** shows where a version is installed. *Keep the
   previous version when updating* keeps the old version when updating to the latest release.
@@ -21,6 +21,11 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ### Changed
 
+- **Manage models…** replaces *Get models…*, *Add…*, *Remove* and *Model settings…* in the panel
+  header: one dialog installs, updates and removes published models, adds local models (a
+  `model.toml` on disk), reloads a local model after it changed on disk, removes it from the list
+  (its files stay), and edits any installed or local version's settings. The panel header keeps
+  just the model list and this button. Every removal asks for confirmation, with *No* as default.
 - Model settings (e.g. `SLAB_PRO_BIN`) are stored per model version. A version without values of
   its own uses those saved for the model name before, so existing settings keep working.
 - Installing a model resets its package-provided settings for the installed version only, instead
@@ -32,6 +37,11 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ### Fixed
 
+- QGIS no longer freezes on the Results page with large sweeps. Filling the per-run metrics after
+  **Compute hazard maps** blocked QGIS for about a minute with 1000 runs (each written cell
+  re-measured every row), and loading a project a second time had the same cost; the table is
+  now sized once per fill, so the longest pause is 0.2 s. Reading the project (every run's
+  `result.json` and log) also runs in the background now.
 - Installing or removing a model on Windows could fail with "Access is denied" when antivirus
   software was still scanning the freshly unpacked files; the move and delete now retry for a few
   seconds. A version whose files stay in use (e.g. by a running simulation) is reported, not

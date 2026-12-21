@@ -81,8 +81,9 @@ ln -s /path/to/slab-qgis/slab_qgis "$plugins/slab_qgis"
 ```
 
 Restart QGIS and enable **Slab-QGIS** in **Plugins ▸ Manage and Install Plugins ▸ Installed**
-(tick *Show also experimental plugins* under *Settings*). Register a source model with **Add…**
-(e.g. `Slab-Pro/interface/model.toml`) and set its paths in **Model settings…**.
+(tick *Show also experimental plugins* under *Settings*). In **Manage models…**, add a source model with
+**Add local model…** (e.g. `Slab-Pro/interface/model.toml`) and set its paths in
+**Model settings…**.
 
 ## Layout
 
@@ -91,6 +92,7 @@ slab_qgis/                  the plugin package (this folder is what QGIS loads)
   __init__.py               classFactory entry point
   metadata.txt              QGIS plugin metadata (name, version, QGIS versions, links)
   plugin.py                 SlabQgisPlugin: toolbar/menu action, dock lifecycle, update check
+  tasks.py                  task_runner: run work in a QgsTask, hand the result to the GUI thread
   engine.py                 the slab-sweep engine: installed, or bundled in _vendor/
   settings.py               runtime settings per model version and the model list (QgsSettings)
   state.py                  shared StudyState (manifest, inputs, params, sweep config)
@@ -99,7 +101,7 @@ slab_qgis/                  the plugin package (this folder is what QGIS loads)
   dem/                      DEM download providers (swissALTI3D)
   panels/                   main_panel (tabbed), parameters_page, run_page, run_pipeline,
                             run_task, results_page, preprocessing_page, settings_dialog,
-                            models_dialog ("Get models…"), intro (the intro animation)
+                            models_dialog ("Manage models…"), intro (the intro animation)
   results/                  study.py (read runs.json/study.json), aggregate.py (hazard maps)
   resources/                icon.svg, intro.gif, models.json (the models the plugin offers)
 engine.toml                 the slab-sweep release a plugin zip bundles
@@ -153,7 +155,7 @@ slab-sweep publishes a release, a workflow opens a pull request that updates `en
 
 ## The model registry
 
-`slab_qgis/resources/models.json` lists the models **Get models…** offers: an id, a name, the
+`slab_qgis/resources/models.json` lists the published models **Manage models…** offers: an id, a name, the
 GitHub repository whose releases are installed, and the release file for each platform
 (`windows-x86_64`, `linux-x86_64`, `macos-arm64`, …; `{version}` is the release version). The
 plugin refreshes it from the copy published with each plugin release
