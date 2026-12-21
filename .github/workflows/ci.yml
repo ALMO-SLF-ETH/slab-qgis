@@ -104,6 +104,7 @@ jobs:
         with:
           name: slab_qgis-plugin
           path: dist/*.zip
+          retention-days: 7 # for download from a recent run; the next run builds them again
 
   smoke:
     name: Zip loads its bundled engine (QGIS ${{ matrix.qgis }})

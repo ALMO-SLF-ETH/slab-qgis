@@ -52,6 +52,7 @@ jobs:
         with:
           name: release
           path: dist/*
+          retention-days: 3 # only passed between this run's jobs; the release keeps its own copy
 
   smoke:
     name: Smoke test (QGIS ${{ matrix.qgis }})
