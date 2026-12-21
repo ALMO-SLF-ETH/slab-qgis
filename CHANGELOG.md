@@ -6,6 +6,8 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - **Several versions of a model side by side.** *Manage models…* shows each model's installed
@@ -21,6 +23,9 @@ All notable changes to Slab-QGIS are documented here. The format follows
 
 ### Changed
 
+- Bundles slab-sweep 0.2.0. It runs models that declare an in-process adapter (manifest schema
+  1.3, Slab-Pro 0.2.0 on) without starting a Python process per run: 1000 Slab-Pro runs on 20
+  cores took 74 s instead of 181 s. Models with older manifests run as before.
 - **Manage models…** replaces *Get models…*, *Add…*, *Remove* and *Model settings…* in the panel
   header: one dialog installs, updates and removes published models, adds local models (a
   `model.toml` on disk), reloads a local model after it changed on disk, removes it from the list
