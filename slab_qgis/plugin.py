@@ -54,7 +54,7 @@ class SlabQgisPlugin:
     def _check_for_updates(self) -> None:
         """At most once a day, look for newer releases of installed models (in the background)."""
         from slab_qgis.catalog import net, service
-        from slab_qgis.panels.models_dialog import task_runner
+        from slab_qgis.tasks import task_runner
 
         if not service.check_due():
             return
@@ -72,7 +72,7 @@ class SlabQgisPlugin:
         bar = self.iface.messageBar()
         item = bar.createMessage(PLUGIN_NAME, f"Updates available: {text}")
         if any(u.kind == "model" for u in updates) and self._panel is not None:
-            button = QPushButton("Open models…")
+            button = QPushButton("Manage models…")
             button.clicked.connect(self._panel.open_models_dialog)
             item.layout().addWidget(button)
         bar.pushWidget(item, Qgis.MessageLevel.Info, 0)

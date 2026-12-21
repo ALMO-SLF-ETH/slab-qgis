@@ -12,6 +12,7 @@ from slab_qgis.panels.results_page import ResultsPage, _num_cell
 from slab_qgis.results.aggregate import AggregateConfig, aggregate_max_values
 from slab_qgis.results.study import load_study
 from slab_qgis.state import StudyState
+from slab_qgis.tasks import run_now
 
 GT = (0.0, 10.0, 0.0, 0.0, 0.0, -10.0)
 
@@ -84,7 +85,7 @@ def _make_project(root: Path) -> None:
 
 def test_results_page_loads_and_populates(qgis_app: QgsApplication, tmp_path: Path) -> None:
     _make_project(tmp_path)
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
 
@@ -99,7 +100,7 @@ def test_results_page_loads_and_populates(qgis_app: QgsApplication, tmp_path: Pa
 
 def test_table_sorting_is_enabled(qgis_app: QgsApplication, tmp_path: Path) -> None:
     _make_project(tmp_path)
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
     assert page._table.isSortingEnabled()  # headers are clickable to sort
@@ -119,7 +120,7 @@ def test_numeric_cells_sort_by_value_not_text(qgis_app: QgsApplication) -> None:
 
 def test_sorting_a_swept_column_reorders_rows(qgis_app: QgsApplication, tmp_path: Path) -> None:
     _make_project(tmp_path)
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
     # Columns: Run, Status, Weight, <scale>, Max depth, ... -> the swept "scale" column is index 3.
@@ -136,7 +137,7 @@ def test_metrics_fill_correct_run_after_sorting(qgis_app: QgsApplication, tmp_pa
     from slab_qgis.results.aggregate import AggregateInput
 
     _make_project(tmp_path)
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
     page._table.sortItems(3, Qt.SortOrder.DescendingOrder)  # p_000002 (scale 5.0) now on top
@@ -158,7 +159,7 @@ def test_load_full_run_button_enabled_only_for_a_selected_successful_run(
     qgis_app: QgsApplication, tmp_path: Path
 ) -> None:
     _make_project(tmp_path)
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
     assert not page._load_btn.isEnabled()  # nothing selected yet
@@ -183,7 +184,7 @@ def test_load_full_run_loads_max_values_and_time_series(
     result["outputs"]["grid_series"] = str(frames)
     (run_dir / "result.json").write_text(json.dumps(result), encoding="utf-8")
 
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
     page._table.selectRow(0 if page._table.item(0, 0).text() == "p_000001" else 1)
@@ -204,7 +205,7 @@ def test_load_full_run_loads_max_values_and_time_series(
 
 def test_project_finished_sets_folder_and_loads(qgis_app: QgsApplication, tmp_path: Path) -> None:
     _make_project(tmp_path)
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._on_project_finished(str(tmp_path))  # as emitted by the Run page after a sweep
     assert page._folder.filePath() == str(tmp_path)
     assert page._table.rowCount() == 2  # auto-loaded because runs.json exists
@@ -215,7 +216,7 @@ def test_styled_layer_clips_below_min(qgis_app: QgsApplication, tmp_path: Path) 
 
     _write_maxvals(tmp_path / "m.tif", [[0.0, 5.0]], [[0.0, 2.0]])
     layer = QgsRasterLayer(str(tmp_path / "m.tif"), "m")
-    ResultsPage(StudyState())._style(layer, "impact_probability")
+    ResultsPage(StudyState(), runner=run_now)._style(layer, "impact_probability")
     shader = layer.renderer().shader().rasterShaderFunction()
     assert shader.clip() is True
     assert shader.minimumValue() == 0.001  # dry/near-zero cells render transparent
@@ -241,7 +242,7 @@ def test_results_page_shows_warnings(qgis_app: QgsApplication, tmp_path: Path) -
     data = json.loads(result.read_text(encoding="utf-8"))
     data["warnings"] = [{"id": "floor-strain", "count": 2, "message": "raised to 1e-6"}]
     result.write_text(json.dumps(data), encoding="utf-8")
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
 
@@ -277,7 +278,7 @@ def test_results_header_groups_failures_one_line_each(
         }
     )
     (tmp_path / "runs.json").write_text(json.dumps(index), encoding="utf-8")
-    page = ResultsPage(StudyState())
+    page = ResultsPage(StudyState(), runner=run_now)
     page._folder.setFilePath(str(tmp_path))
     page._on_load()
 
@@ -290,3 +291,65 @@ def test_results_header_groups_failures_one_line_each(
     assert domain[0].count("slab_pro_log.txt") == 2  # each run id links to its log
     assert any("Slab-Pro crashed — 1 run(s): p_000003" in ln for ln in lines)
     assert page._header_scroll.widget() is page._header  # long summaries scroll
+
+
+def test_project_is_read_in_the_background(qgis_app: QgsApplication, tmp_path: Path) -> None:
+    from qgis.PyQt.QtWidgets import QHeaderView
+
+    _make_project(tmp_path)
+    pending: list[tuple] = []
+    page = ResultsPage(StudyState(), runner=lambda *job: pending.append(job))
+    page._folder.setFilePath(str(tmp_path))
+    page._on_load()
+    # nothing is read on the GUI thread: the work waits for the task, the page shows it is busy
+    assert page._table.rowCount() == 0
+    assert not page._load_project_btn.isEnabled()
+    assert page._status.text().startswith("Reading")
+
+    page._on_load()  # a second Load supersedes the first
+    (_title, work, done), (_title2, work2, done2) = pending
+    done2(work2(), None)
+    assert page._table.rowCount() == 2
+    assert page._load_project_btn.isEnabled()
+    page._table.setRowCount(0)
+    done(work(), None)  # the stale first load arrives late and is ignored
+    assert page._table.rowCount() == 0
+
+    # columns are sized once per fill, never per cell (that re-measured every row per cell)
+    header = page._table.horizontalHeader()
+    assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.Interactive
+
+
+def test_a_failed_read_is_reported(qgis_app: QgsApplication, tmp_path: Path) -> None:
+    def failing(_title, _work, done):
+        done(None, OSError("network drive gone"))
+
+    page = ResultsPage(StudyState(), runner=failing)
+    page._folder.setFilePath(str(tmp_path))
+    page._on_load()
+    assert "network drive gone" in page._status.text()
+    assert page._load_project_btn.isEnabled()
+
+
+def test_table_takes_the_height_left_and_a_short_page_scrolls(
+    qgis_app: QgsApplication, tmp_path: Path
+) -> None:
+    from qgis.PyQt.QtWidgets import QScrollArea
+
+    _make_project(tmp_path)
+    page = ResultsPage(StudyState(), runner=run_now)
+    page._folder.setFilePath(str(tmp_path))
+    page._on_load()
+    page_scroll = page.findChildren(QScrollArea)[0]
+    heights = {}
+    for height in (300, 700, 1100):
+        page.resize(500, height)
+        page.show()
+        qgis_app.processEvents()
+        heights[height] = page._table.height()
+    assert heights[300] < heights[700] < heights[1100]  # the table grows with the dock
+    assert heights[1100] - heights[700] > 300  # it takes the extra height, not the summary
+    page.resize(500, 300)
+    qgis_app.processEvents()
+    assert page_scroll.verticalScrollBar().maximum() > 0  # too short: the whole page scrolls
+    page.close()

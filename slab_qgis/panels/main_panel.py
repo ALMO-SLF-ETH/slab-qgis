@@ -11,10 +11,10 @@ The tabs read left to right in workflow order:
 4. **Results**        -- browse and inspect the runs produced, and build weighted hazard maps.
 
 The model is chosen at the top from a **persistent list** of registered models (stored in
-:class:`QgsSettings`, so it survives restarts); "Get models…" downloads and installs a published
-model (see :mod:`slab_qgis.panels.models_dialog`), "Add…" registers one from its manifest and
-"Remove" drops it. Each model's runtime settings (e.g. ``SLAB_PRO_BIN``/``SLAB_PRO_DLL_DIR``)
-are already persisted per model, so a re-selected model keeps its configured paths. Every page
+:class:`QgsSettings`, so it survives restarts). "Manage models…" opens the one place where models
+are installed, updated, configured and removed -- published ones and local ones alike (see
+:mod:`slab_qgis.panels.models_dialog`). Each model's runtime settings (e.g. ``SLAB_PRO_BIN``) are
+persisted per model version, so a re-selected model keeps its configured paths. Every page
 reads the active model (and the user's selections) from a shared
 :class:`~slab_qgis.state.StudyState`.
 """
@@ -27,10 +27,8 @@ from qgis.gui import QgsDockWidget
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -42,7 +40,6 @@ from slab_qgis.panels.parameters_page import ParametersPage
 from slab_qgis.panels.preprocessing_page import PreprocessingPage
 from slab_qgis.panels.results_page import ResultsPage
 from slab_qgis.panels.run_page import RunPage
-from slab_qgis.panels.settings_dialog import RuntimeSettingsDialog
 from slab_qgis.state import StudyState
 
 #: Tab titles, left to right in workflow order: prepare data, then set up, run and inspect a study.
@@ -82,35 +79,19 @@ class MainPanel(QgsDockWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("Model:"))
 
-        # A persistent list of models to pick from, plus buttons to add/remove one.
+        # A persistent list of models to pick from; everything else is in "Manage models…".
         self._model_combo = QComboBox()
         self._model_combo.setToolTip("Choose a registered model")
         self._model_combo.currentIndexChanged.connect(self._on_model_selected)
         row.addWidget(self._model_combo, 1)
 
-        get_button = QToolButton()
-        get_button.setText("Get models…")
-        get_button.setToolTip("Download, update or remove published models")
-        get_button.clicked.connect(self.open_models_dialog)
-        row.addWidget(get_button, 0)
-
-        add_button = QToolButton()
-        add_button.setText("Add…")
-        add_button.setToolTip("Register a new model from its manifest (model.toml)")
-        add_button.clicked.connect(self._on_add_model)
-        row.addWidget(add_button, 0)
-
-        self._remove_button = QToolButton()
-        self._remove_button.setText("Remove")
-        self._remove_button.setToolTip("Remove the selected model from the list")
-        self._remove_button.clicked.connect(self._on_remove_model)
-        row.addWidget(self._remove_button, 0)
-
-        self._settings_button = QPushButton("Model settings…")
-        self._settings_button.setToolTip("Configure this model's runtime settings")
-        self._settings_button.setEnabled(False)
-        self._settings_button.clicked.connect(self._open_settings)
-        row.addWidget(self._settings_button, 0)
+        manage_button = QToolButton()
+        manage_button.setText("Manage models…")
+        manage_button.setToolTip(
+            "Install, update and remove models, add local ones and edit their settings"
+        )
+        manage_button.clicked.connect(self.open_models_dialog)
+        row.addWidget(manage_button, 0)
         header.addLayout(row)
 
         self._model_status = QLabel(self._default_status())
@@ -124,7 +105,7 @@ class MainPanel(QgsDockWidget):
     def _default_status(self) -> str:
         if not engine.AVAILABLE:
             return f"Engine not installed. {engine.INSTALL_HINT}"
-        return "No model selected. Use 'Get models…' to install one, or 'Add…' to register one."
+        return "No model selected. Use 'Manage models…' to install one or add a local one."
 
     def _label_for_path(self, path: str) -> str:
         """A human label for a registered model: 'name version', or the filename if it won't
@@ -137,8 +118,12 @@ class MainPanel(QgsDockWidget):
                 return f"{Path(path).name} (invalid)"
         return Path(path).name
 
-    def _refresh_models(self, select: str = "") -> None:
-        """Rebuild the combo from the registry, then select ``select`` (by path) if present."""
+    def _refresh_models(self, select: str = "", reload: bool = False) -> None:
+        """Rebuild the combo from the registry, then select ``select`` (by path) if present.
+
+        The selected model is (re)loaded only if it changed or ``reload`` is set, so refreshing
+        the list (e.g. after another model was removed) keeps the user's parameter values.
+        """
         models = settings.registered_models()
         self._model_combo.blockSignals(True)
         self._model_combo.clear()
@@ -151,15 +136,14 @@ class MainPanel(QgsDockWidget):
         index = models.index(target) if target in models else -1
         self._model_combo.setCurrentIndex(index)
         self._model_combo.blockSignals(False)
-        self._remove_button.setEnabled(bool(models))
         # setCurrentIndex above was signal-blocked, so drive the load explicitly.
-        self._load_current_model()
+        if reload or target != (self.state.manifest_path or "") or self.state.manifest is None:
+            self._load_current_model()
 
     def _load_current_model(self) -> None:
         path = self._model_combo.currentData()
         if not path:
             self.state.set_manifest(None)
-            self._settings_button.setEnabled(False)
             self._model_status.setText(self._default_status())
             return
         if not engine.AVAILABLE:
@@ -169,12 +153,10 @@ class MainPanel(QgsDockWidget):
             manifest = engine.load_manifest(path)
         except Exception as exc:
             self.state.set_manifest(None)
-            self._settings_button.setEnabled(False)
             self._model_status.setText(f"Invalid manifest: {exc}")
             return
         self.state.set_manifest(manifest, path)
         settings.set_last_model(path)
-        self._settings_button.setEnabled(bool(manifest.runtime))
         self._model_status.setText(
             f"Loaded {manifest.name} {manifest.version} — "
             f"{len(manifest.inputs)} inputs, {len(manifest.params)} parameters."
@@ -183,40 +165,17 @@ class MainPanel(QgsDockWidget):
     def _on_model_selected(self, _index: int) -> None:
         self._load_current_model()
 
-    def _on_add_model(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select a model manifest (model.toml)",
-            "",
-            "Model manifest (*.toml);;All files (*)",
-        )
-        if not path:
-            return
-        if engine.AVAILABLE:
-            try:
-                engine.load_manifest(path)  # validate before registering
-            except Exception as exc:
-                self._model_status.setText(f"Not added — invalid manifest: {exc}")
-                return
-        settings.add_model(path)
-        self._refresh_models(select=path)
-
-    def _on_remove_model(self) -> None:
-        path = self._model_combo.currentData()
-        if path:
-            settings.remove_model(path)
-            self._refresh_models(select=settings.last_model())
-
     def open_models_dialog(self) -> None:
         from slab_qgis.panels.models_dialog import ModelsDialog
 
         dialog = ModelsDialog(self)
-        dialog.installed_callback = lambda path: self._refresh_models(
-            select=path or settings.last_model()
-        )
+        dialog.installed_callback = self._on_models_changed
         dialog.exec()
 
-    def _open_settings(self) -> None:
-        manifest = self.state.manifest
-        if manifest is not None and manifest.runtime:
-            RuntimeSettingsDialog(manifest, self).exec()
+    def _on_models_changed(self, path: str) -> None:
+        """After the dialog installed, added or reloaded ``path`` (select and load it), or removed
+        a model ("": keep the current one if it is still registered)."""
+        if path:
+            self._refresh_models(select=path, reload=True)
+        else:
+            self._refresh_models(select=self.state.manifest_path or settings.last_model())

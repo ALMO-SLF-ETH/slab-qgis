@@ -10,7 +10,7 @@ slab-sweep tag ──> bump PR (engine.toml) ──> dev ──> PR into main �
 ```
 
 Models (Slab-Pro) are released from their own repositories; the plugin picks their releases up by
-itself (**Get models…**), so they need no plugin release.
+itself (**Manage models…**), so they need no plugin release.
 
 ## One-time setup
 
@@ -71,7 +71,7 @@ with the zip, and publishes `plugins.xml` and `models.json` to
 
 In a fresh QGIS profile, add the repository `https://almo-slf-eth.github.io/slab-qgis/plugins.xml`
 (see the [README](README.md#install)), install Slab-QGIS, open the panel and install Slab-Pro with
-**Get models…**. QGIS installations that already have the plugin offer the update in the plugin
+**Manage models…**. QGIS installations that already have the plugin offer the update in the plugin
 manager.
 
 ## 5. The official QGIS plugin repository
